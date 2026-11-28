@@ -4,13 +4,22 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PlatformExceptionFilter } from './common/filters/platform-exception.filter.js';
+import { isAllowedFrontendOrigin } from './config/frontend-origin.js';
 import { AppModule } from './app.module.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
   app.enableCors({
-    origin: config.get<string>('frontendOrigin'),
+    origin: (requestOrigin, callback) => {
+      callback(
+        null,
+        isAllowedFrontendOrigin(
+          requestOrigin,
+          config.get<string>('frontendOrigin') ?? '',
+        ),
+      );
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
