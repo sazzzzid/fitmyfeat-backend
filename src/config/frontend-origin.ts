@@ -6,6 +6,8 @@ const RESERVED_SUBDOMAINS = new Set([
   'stage-api',
   'staging',
   'staging-api',
+  'app-stage',
+  'admin-stage',
   'mail',
   'static',
   'cdn',
@@ -42,7 +44,9 @@ export function isAllowedFrontendOrigin(
     host === 'fitmyfeat.com' ||
     host === 'www.fitmyfeat.com' ||
     host === 'app.fitmyfeat.com' ||
-    host === 'admin.fitmyfeat.com'
+    host === 'admin.fitmyfeat.com' ||
+    host === 'app-stage.fitmyfeat.com' ||
+    host === 'admin-stage.fitmyfeat.com'
   ) {
     return true;
   }

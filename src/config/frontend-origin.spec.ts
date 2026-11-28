@@ -25,6 +25,12 @@ describe('frontend origin', () => {
       isAllowedFrontendOrigin('https://admin.fitmyfeat.com', configured),
     ).toBe(true);
     expect(
+      isAllowedFrontendOrigin('https://app-stage.fitmyfeat.com', configured),
+    ).toBe(true);
+    expect(
+      isAllowedFrontendOrigin('https://admin-stage.fitmyfeat.com', configured),
+    ).toBe(true);
+    expect(
       isAllowedFrontendOrigin('https://dolewalagym.fitmyfeat.com', configured),
     ).toBe(true);
   });
