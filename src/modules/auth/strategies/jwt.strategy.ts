@@ -9,6 +9,7 @@ import { readAccessCookie } from '../access-cookie.js';
 
 interface AccessTokenPayload {
   sub?: unknown;
+  iat?: unknown;
 }
 
 @Injectable()
@@ -38,6 +39,29 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user) {
       throw new UnauthorizedException('Authenticated_Session is required');
     }
+    if (await this.passwordChangedAfter(user.id, payload.iat)) {
+      throw new UnauthorizedException('Authenticated_Session is required');
+    }
     return { id: user.id, email: user.email, roleId: user.roleId };
+  }
+
+  private async passwordChangedAfter(
+    userId: string,
+    issuedAt: unknown,
+  ): Promise<boolean> {
+    if (typeof issuedAt !== 'number') {
+      const rows = await this.prisma.$queryRaw<Array<{ changed: boolean }>>`
+        SELECT password_changed_at IS NOT NULL AS changed
+        FROM user_accounts
+        WHERE id = ${userId}::uuid
+      `;
+      return rows[0]?.changed === true;
+    }
+    const rows = await this.prisma.$queryRaw<Array<{ stale: boolean }>>`
+      SELECT password_changed_at >= to_timestamp(${issuedAt} + 1) AS stale
+      FROM user_accounts
+      WHERE id = ${userId}::uuid
+    `;
+    return rows[0]?.stale === true;
   }
 }

@@ -8,8 +8,16 @@ const letters = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('');
 
 const emailArbitrary = fc
   .tuple(
-    fc.string({ minLength: 1, maxLength: 12, unit: fc.constantFrom(...letters) }),
-    fc.string({ minLength: 1, maxLength: 12, unit: fc.constantFrom(...letters) }),
+    fc.string({
+      minLength: 1,
+      maxLength: 12,
+      unit: fc.constantFrom(...letters),
+    }),
+    fc.string({
+      minLength: 1,
+      maxLength: 12,
+      unit: fc.constantFrom(...letters),
+    }),
   )
   .map(([local, domain]) => `${local}@${domain}.test`);
 
@@ -45,6 +53,8 @@ describe('registration properties', () => {
           const service = new AuthService(
             prisma as unknown as PrismaService,
             jwt as never,
+            { send: vi.fn() } as never,
+            { get: () => 'http://localhost:3001' } as never,
           );
           const body = await service.register(email, password);
           expect(created).toHaveLength(1);

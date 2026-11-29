@@ -1,8 +1,16 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import bcrypt from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuthService } from './auth.service.js';
+
+const FORGOT_MESSAGE =
+  'If an account exists for that Email_Address, a reset link was sent';
 
 describe('AuthService register', () => {
   const jwt = { sign: vi.fn(), signAsync: vi.fn() };
@@ -22,7 +30,12 @@ describe('AuthService register', () => {
   });
 
   function service(): AuthService {
-    return new AuthService(prisma as unknown as PrismaService, jwt as never);
+    return new AuthService(
+      prisma as unknown as PrismaService,
+      jwt as never,
+      { send: vi.fn() } as never,
+      { get: () => 'http://localhost:3001' } as never,
+    );
   }
 
   it('rejects password lengths 0 and 129 and accepts 1 and 128 with spaces counted', async () => {
@@ -61,6 +74,8 @@ describe('AuthService currentUser', () => {
   const service = new AuthService(
     prisma as unknown as PrismaService,
     {} as never,
+    { send: vi.fn() } as never,
+    { get: () => 'http://localhost:3001' } as never,
   );
 
   beforeEach(() => {
@@ -183,9 +198,12 @@ describe('AuthService signIn', () => {
     userAccount: { findUnique: findUser },
     staffMember: { findUnique: findStaff },
   };
-  const service = new AuthService(prisma as unknown as PrismaService, {
-    signAsync,
-  } as never);
+  const service = new AuthService(
+    prisma as unknown as PrismaService,
+    { signAsync } as never,
+    { send: vi.fn() } as never,
+    { get: () => 'http://localhost:3001' } as never,
+  );
 
   beforeEach(() => {
     signAsync.mockClear();
@@ -197,13 +215,13 @@ describe('AuthService signIn', () => {
     const passwordHash = await bcrypt.hash('correct-password', 4);
     findUser.mockResolvedValue({ id: 'staff-id', passwordHash });
     findStaff.mockResolvedValue({ disabledAt: new Date() });
-    await expect(service.signIn('ria@gym.test', 'wrong-password')).rejects.toThrow(
-      'Email_Address and password do not match a User_Account',
-    );
+    await expect(
+      service.signIn('ria@gym.test', 'wrong-password'),
+    ).rejects.toThrow('Email_Address and password do not match a User_Account');
     expect(findStaff).not.toHaveBeenCalled();
-    await expect(service.signIn('ria@gym.test', 'correct-password')).rejects.toThrow(
-      'Staff account is disabled',
-    );
+    await expect(
+      service.signIn('ria@gym.test', 'correct-password'),
+    ).rejects.toThrow('Staff account is disabled');
     expect(signAsync).not.toHaveBeenCalled();
   });
 
@@ -211,8 +229,173 @@ describe('AuthService signIn', () => {
     const passwordHash = await bcrypt.hash('correct-password', 4);
     findUser.mockResolvedValue({ id: 'staff-id', passwordHash });
     findStaff.mockResolvedValue({ disabledAt: null, canView: false });
-    await expect(service.signIn('ria@gym.test', 'correct-password')).resolves.toEqual({
+    await expect(
+      service.signIn('ria@gym.test', 'correct-password'),
+    ).resolves.toEqual({
       accessToken: 'token',
     });
   });
+});
+
+describe('AuthService forgotPassword', () => {
+  const findUnique = vi.fn();
+  const update = vi.fn();
+  const queryRaw = vi.fn();
+  const executeRaw = vi.fn();
+  const send = vi.fn();
+  const prisma = {
+    userAccount: { findUnique, update },
+    $queryRaw: queryRaw,
+    $executeRaw: executeRaw,
+  };
+  const service = new AuthService(
+    prisma as unknown as PrismaService,
+    {} as never,
+    { send } as never,
+    { get: () => 'https://app.fitmyfeat.com/' } as never,
+  );
+
+  beforeEach(() => {
+    findUnique.mockReset();
+    update.mockReset();
+    queryRaw.mockReset();
+    executeRaw.mockReset();
+    send.mockReset();
+    update.mockResolvedValue({});
+    queryRaw.mockResolvedValue([{ open: false }]);
+    executeRaw.mockResolvedValue(1);
+    send.mockResolvedValue(undefined);
+  });
+
+  it('rejects a missing or invalid email before lookup', async () => {
+    await expect(service.forgotPassword('  ')).rejects.toThrow(
+      'Email_Address is required',
+    );
+    await expect(service.forgotPassword('not-an-email')).rejects.toThrow(
+      'Email_Address is not valid',
+    );
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('returns the same message for an unknown email and sends nothing', async () => {
+    findUnique.mockResolvedValue(null);
+    await expect(service.forgotPassword('missing@gym.test')).resolves.toEqual({
+      message: FORGOT_MESSAGE,
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('stores a hash of a new token and emails the raw token once', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'Owner@gym.test',
+      passwordResetExpiresAt: null,
+    });
+    await expect(service.forgotPassword('owner@gym.test')).resolves.toEqual({
+      message: FORGOT_MESSAGE,
+    });
+    expect(executeRaw).toHaveBeenCalledOnce();
+    const storedHash = executeRaw.mock.calls[0]?.slice(1)[0];
+    expect(storedHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toBe('Owner@gym.test');
+    const url = new URL(send.mock.calls[0]?.[1]);
+    expect(url.origin + url.pathname).toBe(
+      'https://app.fitmyfeat.com/reset-password',
+    );
+    const token = url.searchParams.get('token') ?? '';
+    expect(token.length).toBeGreaterThan(0);
+    expect(createHash('sha256').update(token).digest('hex')).toBe(storedHash);
+  });
+
+  it('does not send another email while a reset is still unexpired', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'owner@gym.test',
+    });
+    queryRaw.mockResolvedValue([{ open: true }]);
+    await expect(service.forgotPassword('owner@gym.test')).resolves.toEqual({
+      message: FORGOT_MESSAGE,
+    });
+    expect(executeRaw).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('clears the stored token when the email send fails', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'owner@gym.test',
+      passwordResetExpiresAt: new Date(Date.now() - 1000),
+    });
+    send.mockRejectedValue(new Error('provider down'));
+    await expect(
+      service.forgotPassword('owner@gym.test'),
+    ).rejects.toBeInstanceOf(InternalServerErrorException);
+    expect(executeRaw).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0]?.[0]).toEqual({
+      where: { id: 'user-id' },
+      data: {
+        passwordResetTokenHash: null,
+        passwordResetExpiresAt: null,
+      },
+    });
+  });
+});
+
+describe('AuthService resetPassword', () => {
+  const executeRaw = vi.fn();
+  const prisma = { $executeRaw: executeRaw };
+  const service = new AuthService(
+    prisma as unknown as PrismaService,
+    {} as never,
+    { send: vi.fn() } as never,
+    { get: () => 'https://app.fitmyfeat.com' } as never,
+  );
+
+  beforeEach(() => {
+    executeRaw.mockReset();
+  });
+
+  it('rejects a password outside 1 to 128 characters before looking up a token', async () => {
+    await expect(service.resetPassword('token', '')).rejects.toThrow(
+      'Password is not accepted',
+    );
+    await expect(
+      service.resetPassword('token', 'a'.repeat(129)),
+    ).rejects.toThrow('Password is not accepted');
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or unknown token', async () => {
+    executeRaw.mockResolvedValue(0);
+    await expect(service.resetPassword('', 'new-password')).rejects.toThrow(
+      'Password reset is not valid',
+    );
+    expect(executeRaw).not.toHaveBeenCalled();
+    await expect(
+      service.resetPassword('missing-token', 'new-password'),
+    ).rejects.toThrow('Password reset is not valid');
+  });
+
+  it('replaces the password hash and clears the reset token', async () => {
+    executeRaw.mockResolvedValue(1);
+    await expect(
+      service.resetPassword('raw-token', 'new-password'),
+    ).resolves.toEqual({
+      message: 'Password was reset',
+    });
+    const values = executeRaw.mock.calls[0]?.slice(1) as string[];
+    expect(values).toContain(
+      createHash('sha256').update('raw-token').digest('hex'),
+    );
+    const passwordHash = values.find((value) => value.startsWith('$2'));
+    expect(passwordHash).toBeDefined();
+    expect(await bcrypt.compare('new-password', passwordHash ?? '')).toBe(
+      true,
+    );
+  }, 30_000);
 });
