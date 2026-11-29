@@ -1,10 +1,13 @@
+import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
 import {
@@ -20,6 +23,10 @@ import {
 } from '../../common/validation/password.js';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { PasswordResetMailer } from './password-reset-mailer.js';
+
+const FORGOT_PASSWORD_MESSAGE =
+  'If an account exists for that Email_Address, a reset link was sent';
 
 let dummyHash: string | undefined;
 
@@ -33,6 +40,8 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly mail: PasswordResetMailer,
+    private readonly config: ConfigService,
   ) {}
 
   async register(
@@ -100,6 +109,91 @@ export class AuthService {
     }
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     return { accessToken };
+  }
+
+  async forgotPassword(emailInput: unknown): Promise<{ message: string }> {
+    const email = classifyEmail(emailInput);
+    if (email.status === 'required') {
+      throw new BadRequestException('Email_Address is required');
+    }
+    if (email.status === 'invalid') {
+      throw new BadRequestException('Email_Address is not valid');
+    }
+    const user = await this.prisma.userAccount.findUnique({
+      where: { emailKey: email.emailKey },
+    });
+    if (!user || (await this.resetIsOpen(user.id))) {
+      return { message: FORGOT_PASSWORD_MESSAGE };
+    }
+    const token = randomBytes(32).toString('base64url');
+    await this.prisma.$executeRaw`
+      UPDATE user_accounts
+      SET password_reset_token_hash = ${this.hashResetToken(token)},
+          password_reset_expires_at = now() + interval '30 minutes'
+      WHERE id = ${user.id}::uuid
+    `;
+    try {
+      await this.mail.send(user.email, this.resetUrl(token));
+    } catch {
+      await this.prisma.userAccount.update({
+        where: { id: user.id },
+        data: {
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+      throw new InternalServerErrorException(
+        'Password reset email could not be sent',
+      );
+    }
+    return { message: FORGOT_PASSWORD_MESSAGE };
+  }
+
+  async resetPassword(
+    token: unknown,
+    password: unknown,
+  ): Promise<{ message: string }> {
+    if (!isAcceptedRegistrationPassword(password)) {
+      throw new BadRequestException('Password is not accepted');
+    }
+    if (typeof token !== 'string' || token.length === 0) {
+      throw new BadRequestException('Password reset is not valid');
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const updated = await this.prisma.$executeRaw`
+      UPDATE user_accounts
+      SET password_hash = ${passwordHash},
+          password_reset_token_hash = NULL,
+          password_reset_expires_at = NULL,
+          password_changed_at = now()
+      WHERE password_reset_token_hash = ${this.hashResetToken(token)}
+        AND password_reset_expires_at > now()
+    `;
+    if (updated !== 1) {
+      throw new BadRequestException('Password reset is not valid');
+    }
+    return { message: 'Password was reset' };
+  }
+
+  private async resetIsOpen(userId: string): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<Array<{ open: boolean }>>`
+      SELECT password_reset_expires_at > now() AS open
+      FROM user_accounts
+      WHERE id = ${userId}::uuid
+    `;
+    return rows[0]?.open === true;
+  }
+
+  private hashResetToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private resetUrl(token: string): string {
+    const origin = (this.config.get<string>('frontendOrigin') ?? '').replace(
+      /\/$/,
+      '',
+    );
+    return `${origin}/reset-password?token=${encodeURIComponent(token)}`;
   }
 
   async currentUser(user: AuthenticatedUser): Promise<{

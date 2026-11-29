@@ -5,6 +5,8 @@ export interface AppConfiguration {
   superAdminEmail: string | undefined;
   superAdminPassword: string | undefined;
   frontendOrigin: string;
+  resendApiKey: string | undefined;
+  mailFrom: string | undefined;
   commissionPercent: number;
 }
 
@@ -18,6 +20,8 @@ export default function configuration(): AppConfiguration {
     superAdminEmail: process.env.SUPER_ADMIN_EMAIL,
     superAdminPassword: process.env.SUPER_ADMIN_PASSWORD,
     frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3001',
+    resendApiKey: process.env.RESEND_API_KEY,
+    mailFrom: process.env.MAIL_FROM,
     commissionPercent: readCommissionPercent(process.env.COMMISSION_PERCENT),
   };
 }
@@ -27,9 +31,7 @@ function readCommissionPercent(raw: string | undefined): number {
     return 0;
   }
   if (!/^(?:0|[1-9]\d?|100)$/.test(raw)) {
-    throw new Error(
-      'COMMISSION_PERCENT is not a whole number from 0 to 100',
-    );
+    throw new Error('COMMISSION_PERCENT is not a whole number from 0 to 100');
   }
   return Number(raw);
 }

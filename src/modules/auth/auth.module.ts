@@ -5,6 +5,7 @@ import { PassportModule } from '@nestjs/passport';
 import { ACCESS_TOKEN_MAX_AGE_SECONDS } from './access-cookie.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { PasswordResetMailer } from './password-reset-mailer.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 
 @Module({
@@ -23,7 +24,7 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, PasswordResetMailer, JwtStrategy],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

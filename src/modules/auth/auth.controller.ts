@@ -6,7 +6,12 @@ import { Public } from '../../common/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
 import { ACCESS_COOKIE, ACCESS_COOKIE_OPTIONS } from './access-cookie.js';
 import { AuthService } from './auth.service.js';
-import { RegisterDto, SignInDto } from './dto/index.js';
+import {
+  ForgotPasswordDto,
+  RegisterDto,
+  ResetPasswordDto,
+  SignInDto,
+} from './dto/index.js';
 
 @Controller('auth')
 export class AuthController {
@@ -29,6 +34,20 @@ export class AuthController {
     const body = await this.authService.signIn(dto.email, dto.password);
     response.cookie(ACCESS_COOKIE, body.accessToken, ACCESS_COOKIE_OPTIONS);
     return body;
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(200)
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto.email);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(200)
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto.token, dto.password);
   }
 
   @Public()
