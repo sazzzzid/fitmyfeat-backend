@@ -19,7 +19,7 @@ import { pageBody, searchNeedle } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { GymsService } from '../gyms/gyms.service.js';
 import { FinanceService } from '../finance/finance.service.js';
-import { addOneMonthUtc, addTrialDays } from './billing-period.js';
+import { addBillingInterval, addTrialDays } from './billing-period.js';
 import { SUBSCRIPTION_ERRORS as ERR } from './subscription-errors.js';
 import {
   entitlementsFrom,
@@ -232,7 +232,7 @@ export class SubscriptionsService {
           },
           data: { currentPeriodEnd: now, expiredAt: now },
         });
-        const periodEnd = addOneMonthUtc(now);
+        const periodEnd = addBillingInterval(now, row.plan.billingInterval);
         await tx.subscription.update({
           where: { id },
           data: {
@@ -252,8 +252,8 @@ export class SubscriptionsService {
           throw new ConflictException(ERR.notCurrent);
         }
         const periodEnd = isInEffect(row, now)
-          ? addOneMonthUtc(row.currentPeriodEnd ?? now)
-          : addOneMonthUtc(now);
+          ? addBillingInterval(row.currentPeriodEnd ?? now, row.plan.billingInterval)
+          : addBillingInterval(now, row.plan.billingInterval);
         const period = isInEffect(row, now)
           ? { currentPeriodEnd: periodEnd, expiredAt: periodEnd }
           : {
@@ -351,6 +351,8 @@ function snapshotOf(plan: Plan) {
     maxMembers: plan.maxMembers,
     maxStaff: plan.maxStaff,
     maxBranches: plan.maxBranches,
+    maxStorageBytes: plan.maxStorageBytes ?? null,
+    billingInterval: plan.billingInterval ?? 'monthly',
   };
 }
 

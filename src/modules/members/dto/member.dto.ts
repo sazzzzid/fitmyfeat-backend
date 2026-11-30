@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { Allow, IsOptional, IsString } from 'class-validator';
 import { MEMBER_VALUES_INVALID } from '../member-values.js';
 
 const message = MEMBER_VALUES_INVALID;
@@ -17,6 +17,10 @@ export class MemberDto {
   notes?: string | null;
 
   @IsOptional()
-  @IsBoolean({ message })
-  allowDuplicateContact?: boolean;
+  @Allow()
+  allowDuplicateContact?: unknown;
+
+  @IsOptional()
+  @Allow()
+  tags?: unknown;
 }

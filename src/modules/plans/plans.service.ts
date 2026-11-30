@@ -7,6 +7,7 @@ import type { Plan } from '@prisma/client';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import {
+  mergeFeatures,
   parseCreatePlan,
   parseUpdatePlan,
   toPlanResponse,
@@ -58,7 +59,17 @@ export class PlansService {
   }
 
   async update(code: string, body: object): Promise<PlanResponse> {
-    const values = parseUpdatePlan(body);
+    const { featureSelection, ...values } = parseUpdatePlan(body);
+    if (featureSelection) {
+      const current = await this.prisma.plan.findUnique({ where: { code } });
+      if (!current) {
+        throw new NotFoundException('Plan was not found');
+      }
+      values.featureFlags = mergeFeatures(
+        values.featureFlags ?? current.featureFlags,
+        featureSelection,
+      );
+    }
     const updated = await this.prisma.plan.updateMany({
       where: { code },
       data: values,
@@ -71,6 +82,21 @@ export class PlansService {
       throw new NotFoundException('Plan was not found');
     }
     return toPlanResponse(plan);
+  }
+
+  async remove(code: string): Promise<{ deleted: true }> {
+    const plan = await this.prisma.plan.findUnique({
+      where: { code },
+      include: { _count: { select: { subscriptions: true } } },
+    });
+    if (!plan) {
+      throw new NotFoundException('Plan was not found');
+    }
+    if (plan._count.subscriptions > 0) {
+      throw new ConflictException('Plan is in use');
+    }
+    await this.prisma.plan.delete({ where: { code } });
+    return { deleted: true };
   }
 
   /** Inserts the three placeholders that do not exist yet. */

@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Membership, MembershipProduct, Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
@@ -21,6 +23,13 @@ import {
   type PaymentInput,
   type ProductValues,
 } from './member-values.js';
+import {
+  MEMBER_IMAGE_INVALID,
+  memberExtension,
+  removeMemberImage,
+  writeMemberImage,
+  type MemberImageFile,
+} from './member-image.js';
 import {
   addDays,
   isInEffect,
@@ -64,6 +73,10 @@ export interface MemberResponse {
   notes: string | null;
   leftAt: string | null;
   createdAt: string;
+  accountStatus: 'active' | 'inactive' | 'suspended';
+  tags: string[];
+  branchId: string | null;
+  imageValue: string | null;
   membership: MembershipResponse | null;
 }
 
@@ -72,6 +85,9 @@ export interface ProductResponse {
   name: string;
   pricePaise: number;
   durationDays: number;
+  planInterval: 'monthly' | 'quarterly' | 'yearly' | null;
+  benefits: string[];
+  rules: string | null;
   isActive: boolean;
   createdAt: string;
 }
@@ -87,10 +103,11 @@ export class MembersService {
   async listMembers(
     ownerId: string,
     status?: unknown,
-    query: { q?: string; limit?: number; cursor?: string } = {},
+    query: { q?: string; limit?: number; cursor?: string; accountStatus?: string; tag?: string } = {},
   ): Promise<{ members: MemberResponse[]; nextCursor?: string | null }> {
     const filter = parseMemberFilter(status);
     const needle = searchNeedle(query.q);
+    const tag = query.tag?.trim();
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
     const members = await this.prisma.member.findMany({
@@ -108,53 +125,78 @@ export class MembersService {
           member.fullName.toLowerCase().includes(needle) ||
           member.contact.toLowerCase().includes(needle),
       )
+      .filter((member) => !query.accountStatus || member.accountStatus === query.accountStatus)
+      .filter((member) => !tag || member.tags.includes(tag))
       .map((member) => toMember(member, member.membership, now));
     return pageBody('members', listed, query.limit, query.cursor, (row) => row.id);
   }
 
-  async createMember(ownerId: string, body: object): Promise<MemberResponse> {
+  async createMember(ownerId: string, body: object, file: MemberImageFile | undefined): Promise<MemberResponse> {
     const input = parseCreateMember(body);
     const { allowDuplicateContact, ...values } = input;
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
-    const member = await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
-      if (!allowDuplicateContact) {
-        const existing = await tx.member.findFirst({
-          where: { gymId, contact: values.contact },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        });
-        if (existing) {
-          throw new ConflictException(`Contact is already used by ${existing.fullName}`);
+    const id = randomUUID();
+    let stored = false;
+    try {
+      const member = await this.prisma.$transaction(async (tx) => {
+        await lockGym(tx, gymId);
+        if (!allowDuplicateContact) {
+          const existing = await tx.member.findFirst({
+            where: { gymId, contact: values.contact },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          });
+          if (existing) {
+            throw new ConflictException(`Contact is already used by ${existing.fullName}`);
+          }
         }
+        const entitlements = await this.subscriptions.entitlementsForGym(gymId, now, tx);
+        const count = await tx.member.count({ where: { gymId, leftAt: null } });
+        if (entitlements.maxMembers !== null && count >= entitlements.maxMembers) {
+          throw new ConflictException(memberLimitMessage(entitlements));
+        }
+        const extension = memberExtension(file);
+        if (!extension || !file) {
+          throw new BadRequestException(MEMBER_IMAGE_INVALID);
+        }
+        const imageValue = await writeMemberImage(id, extension, file.buffer);
+        stored = true;
+        return tx.member.create({ data: { id, gymId, imageValue, ...values } });
+      });
+      return toMember(member, null, now);
+    } catch (error) {
+      if (stored) {
+        await removeMemberImage(id);
       }
-      const entitlements = await this.subscriptions.entitlementsForGym(gymId, now, tx);
-      const count = await tx.member.count({ where: { gymId, leftAt: null } });
-      if (entitlements.maxMembers !== null && count >= entitlements.maxMembers) {
-        throw new ConflictException(memberLimitMessage(entitlements));
-      }
-      return tx.member.create({ data: { gymId, ...values } });
-    });
-    return toMember(member, null, now);
+      throw error;
+    }
   }
 
   async updateMember(
     ownerId: string,
     id: string,
     body: object,
+    file?: MemberImageFile,
   ): Promise<MemberResponse> {
-    const values = parseUpdateMember(body);
+    const hasImage = file !== undefined;
+    const values = parseUpdateMember(body, hasImage);
     const gymId = await this.requireActiveGym(ownerId);
     if (!isUUID(id)) {
       throw new NotFoundException(MEMBER_NOT_FOUND);
     }
-    const updated = await this.prisma.member.updateMany({
-      where: { id, gymId },
-      data: values,
-    });
-    if (updated.count === 0) {
+    const current = await this.prisma.member.findFirst({ where: { id, gymId } });
+    if (!current) {
       throw new NotFoundException(MEMBER_NOT_FOUND);
     }
+    const data: { fullName?: string; contact?: string; notes?: string | null; tags?: string[]; imageValue?: string } = { ...values };
+    if (hasImage) {
+      const extension = memberExtension(file);
+      if (!extension) {
+        throw new BadRequestException(MEMBER_IMAGE_INVALID);
+      }
+      data.imageValue = await writeMemberImage(id, extension, file.buffer);
+    }
+    await this.prisma.member.update({ where: { id }, data });
     const member = await this.prisma.member.findFirstOrThrow({
       where: { id, gymId },
       include: { membership: true },
@@ -532,6 +574,9 @@ function toProduct(product: MembershipProduct): ProductResponse {
     name: product.name,
     pricePaise: product.pricePaise,
     durationDays: product.durationDays,
+    planInterval: product.planInterval as ProductResponse['planInterval'],
+    benefits: product.benefits,
+    rules: product.rules,
     isActive: product.isActive,
     createdAt: product.createdAt.toISOString(),
   };
@@ -559,6 +604,10 @@ function toMember(
     notes: string | null;
     leftAt: Date | null;
     createdAt: Date;
+    accountStatus?: 'active' | 'inactive' | 'suspended';
+    tags?: string[];
+    branchId?: string | null;
+    imageValue?: string | null;
   },
   membership: Membership | null,
   now: Date,
@@ -570,6 +619,10 @@ function toMember(
     notes: member.notes,
     leftAt: member.leftAt?.toISOString() ?? null,
     createdAt: member.createdAt.toISOString(),
+    accountStatus: member.accountStatus ?? 'active',
+    tags: member.tags ?? [],
+    branchId: member.branchId ?? null,
+    imageValue: member.imageValue ?? null,
     membership: membership ? toMembership(membership, now) : null,
   };
 }

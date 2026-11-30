@@ -41,6 +41,8 @@ function row(
     maxMembers: pending ? null : plan.maxMembers,
     maxStaff: pending ? null : plan.maxStaff,
     maxBranches: pending ? null : plan.maxBranches,
+    maxStorageBytes: pending ? null : plan.maxStorageBytes,
+    billingInterval: pending ? 'monthly' : plan.billingInterval,
     currentPeriodStart: pending ? null : at(-10),
     currentPeriodEnd: pending ? null : at(20),
     startedAt: pending ? null : at(-10),

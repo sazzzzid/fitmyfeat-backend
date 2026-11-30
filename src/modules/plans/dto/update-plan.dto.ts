@@ -1,10 +1,4 @@
-import {
-  IsArray,
-  IsBoolean,
-  IsInt,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { Allow, IsArray, IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
 import { PLAN_VALUES_INVALID } from '../plan-values.js';
 
 const message = PLAN_VALUES_INVALID;
@@ -45,4 +39,16 @@ export class UpdatePlanDto {
   @IsOptional()
   @IsBoolean({ message })
   isActive?: boolean;
+
+  @IsOptional()
+  @IsString({ message })
+  billingInterval?: string;
+
+  @IsOptional()
+  @IsInt({ message })
+  maxStorageBytes?: number | null;
+
+  @IsOptional()
+  @Allow()
+  features?: unknown;
 }

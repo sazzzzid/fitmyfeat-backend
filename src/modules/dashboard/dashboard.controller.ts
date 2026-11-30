@@ -13,6 +13,12 @@ export class DashboardController {
     return this.dashboardService.activity(query.from, query.to);
   }
 
+  @Get('operations')
+  @RequirePermission('view_dashboard')
+  operations() {
+    return this.dashboardService.getOperations();
+  }
+
   @Get()
   @RequirePermission('view_dashboard')
   getStats() {

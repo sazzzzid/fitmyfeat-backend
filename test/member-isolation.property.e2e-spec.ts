@@ -5,6 +5,7 @@ import {
   activeGymOwner,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   type GymPlatform,
 } from './helpers/gym-platform.js';
@@ -55,11 +56,10 @@ describe('member gym isolation', () => {
         counter += 1;
         const first = await open(`iso-a-${counter}@gym.test`);
         const second = await open(`iso-b-${counter}@gym.test`);
-        const member = await request(server)
-          .post('/members')
-          .set('Authorization', `Bearer ${first.token}`)
-          .send({ fullName: name.trim() || 'Asha', contact: '555' })
-          .expect(201);
+        const member = await postMember(server, first.token, {
+          fullName: name.trim() || 'Asha',
+          contact: '555',
+        }).expect(201);
         const product = await request(server)
           .post('/membership-products')
           .set('Authorization', `Bearer ${first.token}`)

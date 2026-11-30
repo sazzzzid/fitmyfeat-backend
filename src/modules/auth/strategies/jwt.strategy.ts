@@ -9,6 +9,7 @@ import { readAccessCookie } from '../access-cookie.js';
 
 interface AccessTokenPayload {
   sub?: unknown;
+  sid?: unknown;
   iat?: unknown;
 }
 
@@ -36,13 +37,44 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const user = await this.prisma.userAccount.findUnique({
       where: { id: payload.sub },
     });
-    if (!user) {
+    if (!user || user.disabledAt || user.lockedAt) {
       throw new UnauthorizedException('Authenticated_Session is required');
+    }
+    if (typeof payload.sid === 'string' && payload.sid.length > 0) {
+      const session = await this.prisma.userSession.findUnique({
+        where: { id: payload.sid },
+      });
+      if (!session || session.userId !== user.id || session.revokedAt) {
+        throw new UnauthorizedException('Authenticated_Session is required');
+      }
+      const minutes = await this.sessionMinutes();
+      if (
+        minutes !== null &&
+        session.createdAt.getTime() + minutes * 60_000 <= Date.now()
+      ) {
+        throw new UnauthorizedException('Authenticated_Session is required');
+      }
     }
     if (await this.passwordChangedAfter(user.id, payload.iat)) {
       throw new UnauthorizedException('Authenticated_Session is required');
     }
     return { id: user.id, email: user.email, roleId: user.roleId };
+  }
+
+  private async sessionMinutes(): Promise<number | null> {
+    const table = this.prisma.platformSetting;
+    if (!table || typeof table.findUnique !== 'function') {
+      return null;
+    }
+    try {
+      const row = await table.findUnique({
+        where: { id: 'platform' },
+        select: { sessionMinutes: true },
+      });
+      return row?.sessionMinutes ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async passwordChangedAfter(

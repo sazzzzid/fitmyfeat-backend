@@ -6,6 +6,7 @@ import {
   adminToken,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   type GymPlatform,
 } from './helpers/gym-platform.js';
@@ -123,16 +124,8 @@ describe('shark contract additions', () => {
       .set(as(owner.token))
       .send({ name: 'Monthly', pricePaise: 1000, durationDays: 30 })
       .expect(201);
-    const ann = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Ann Zee', contact: '111222' })
-      .expect(201);
-    const bob = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Bob Zee', contact: '333444' })
-      .expect(201);
+    const ann = await postMember(server(), owner.token, { fullName: 'Ann Zee', contact: '111222' }).expect(201);
+    const bob = await postMember(server(), owner.token, { fullName: 'Bob Zee', contact: '333444' }).expect(201);
     for (const [member, paidOn] of [
       [ann.body.id, '2026-11-01'],
       [bob.body.id, '2026-11-20'],
@@ -491,11 +484,7 @@ describe('shark contract additions', () => {
       .set(as(owner.token))
       .send({ name: 'Week', pricePaise: 1000, durationDays: 30 })
       .expect(201);
-    const member = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Asha Rao', contact: '55555555' })
-      .expect(201);
+    const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '55555555' }).expect(201);
     await request(server())
       .post(`/members/${member.body.id}/membership`)
       .set(as(owner.token))

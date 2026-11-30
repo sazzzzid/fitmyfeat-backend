@@ -75,6 +75,8 @@ describe('Billing_Period properties', () => {
             maxMembers: plan.maxMembers,
             maxStaff: plan.maxStaff,
             maxBranches: plan.maxBranches,
+            maxStorageBytes: plan.maxStorageBytes,
+            billingInterval: plan.billingInterval,
             currentPeriodStart: start,
             currentPeriodEnd: end,
             startedAt: start,

@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
   Patch,
   Post,
+  Put,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -13,13 +15,35 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
+import { Allow, IsOptional } from 'class-validator';
 import { UpdateGymProfileDto, UpdateGymSetupDto } from './dto/index.js';
+import { GymConfigurationService } from './gym-configuration.service.js';
 import type { LogoFile } from './gym-logo.js';
 import { GymsService } from './gyms.service.js';
 
+class GymConfigurationDto {
+  @IsOptional() @Allow() phone?: unknown;
+  @IsOptional() @Allow() publicEmail?: unknown;
+  @IsOptional() @Allow() openingTime?: unknown;
+  @IsOptional() @Allow() closingTime?: unknown;
+  @IsOptional() @Allow() primaryColor?: unknown;
+  @IsOptional() @Allow() accentColor?: unknown;
+  @IsOptional() @Allow() policies?: unknown;
+  @IsOptional() @Allow() facilities?: unknown;
+  @IsOptional() @Allow() settings?: unknown;
+  @IsOptional() @Allow() name?: unknown;
+  @IsOptional() @Allow() holidayOn?: unknown;
+  @IsOptional() @Allow() note?: unknown;
+  @IsOptional() @Allow() address?: unknown;
+  @IsOptional() @Allow() isPrimary?: unknown;
+}
+
 @Controller('gyms')
 export class GymsController {
-  constructor(private readonly gymsService: GymsService) {}
+  constructor(
+    private readonly gymsService: GymsService,
+    private readonly configuration: GymConfigurationService,
+  ) {}
 
   @Get('me')
   @RequirePermission('manage_gym_setup')
@@ -73,6 +97,58 @@ export class GymsController {
   @RequirePermission('manage_gym_setup')
   completeSetup(@CurrentUser() user: AuthenticatedUser) {
     return this.gymsService.completeSetup(user.id);
+  }
+
+  @Get('me/configuration')
+  @RequirePermission('manage_gym_setup')
+  configurationFor(@CurrentUser() user: AuthenticatedUser) {
+    return this.configuration.get(user.id);
+  }
+
+  @Put('me/configuration')
+  @HttpCode(200)
+  @RequirePermission('manage_gym_setup')
+  saveConfiguration(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
+    return this.configuration.update(user.id, body);
+  }
+
+  @Post('me/configuration/logo')
+  @HttpCode(200)
+  @RequirePermission('manage_gym_setup')
+  @UseInterceptors(FileInterceptor('logo'))
+  saveConfigurationLogo(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: LogoFile | undefined,
+  ) {
+    return this.configuration.saveLogo(user.id, file);
+  }
+
+  @Post('me/holidays')
+  @HttpCode(201)
+  @RequirePermission('manage_gym_setup')
+  addHoliday(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
+    return this.configuration.addHoliday(user.id, body);
+  }
+
+  @Delete('me/holidays/:id')
+  @HttpCode(200)
+  @RequirePermission('manage_gym_setup')
+  deleteHoliday(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.configuration.deleteHoliday(user.id, id);
+  }
+
+  @Post('me/branches')
+  @HttpCode(201)
+  @RequirePermission('manage_gym_setup')
+  addBranch(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
+    return this.configuration.addBranch(user.id, body);
+  }
+
+  @Delete('me/branches/:id')
+  @HttpCode(200)
+  @RequirePermission('manage_gym_setup')
+  deleteBranch(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.configuration.deleteBranch(user.id, id);
   }
 
   @Post(':id/activate')

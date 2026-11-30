@@ -243,8 +243,9 @@ Responsible for:
 
 - Platform_Stats
 - dashboard read operations
+- the Super Admin operations read in §69
 
-Dashboard MUST NOT become a general analytics module.
+Dashboard MUST NOT become a general analytics module. It MUST NOT report revenue.
 
 ---
 
@@ -636,7 +637,7 @@ setup_in_progress → pending
 pending → active
 ```
 
-No other transitions are allowed in Phase 1.
+No other transitions are allowed in Phase 1. Section 70 adds `inactive`, `suspended`, and `archived`, and only the transitions listed there.
 
 Do NOT implement:
 
@@ -1970,3 +1971,721 @@ No new Permission is added.
 - A bad optional value is 400 `Gym profile values are not valid`.
 - Gym responses gain `contactEmail`, `description`, and `mapsUrl`. Existing rows are null. No existing response key changes type or meaning.
 - `logoValue` is the public path of the uploaded image, or null before an upload. `PATCH /gyms/me/profile` does not accept it. `POST /gyms/me/logo` accepts one `logo` file: PNG, JPEG, WEBP, or GIF, at most 2,000,000 bytes, and only while the gym is `setup_in_progress`. The file bytes must match the declared image type. A missing or invalid file is 400 `Gym logo must be an image`.
+
+---
+
+# 69. Super Admin operations dashboard
+
+The user confirmed this read on 2026-11-29. Its source of truth is `.kiro/specs/super-admin-dashboard/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 68 still apply. Revenue monitoring stays excluded.
+
+## 69.1 This section adds only
+
+- `GET /dashboard/operations`, protected by the existing `view_dashboard` permission.
+- Organization, member, owner, and staff counts.
+- Gyms grouped by the plan of the subscription that is in effect.
+- Gym counts for members, staff, memberships, expenses, messages, and subscriptions.
+- Logo-file byte size and file count.
+- Request and server-error counts for the current process.
+- Database availability for this read, and the newest 20 audit rows without detail or actor email.
+
+## 69.2 This section still excludes
+
+- revenue, commission, settlements, income, invoices, and amounts in paise
+- attendance
+- a new Permission
+- any change to the four keys returned by `GET /dashboard`
+- any change to finance reports
+- stored request bodies, query strings, tokens, or error text
+
+## 69.3 Count rules
+
+- `inactiveGyms` is gyms whose status is `inactive`. `suspendedGyms` is gyms whose status is `suspended`. `archivedGyms` is gyms whose status is `archived`. Setup and approval counts stay on `GET /dashboard`.
+- `newRegistrations` is gyms submitted in the last 30 days.
+- `totalMembers` omits members who have left. `totalGymOwners` is the `Gym_Owner` role. `totalStaffUsers` includes disabled staff.
+- A gym is counted under `none` when it has no subscription in effect.
+
+---
+
+# 70. Organization management
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/organization-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 69 still apply.
+
+## 70.1 This section adds only
+
+- Super Admin organization list, profile, create, edit, verify, owner assignment, history, and branch overview.
+- Gym statuses `inactive`, `suspended`, and `archived`.
+- The transitions in §70.3. Owner setup and `POST /gyms/:id/activate` stay as they are.
+- The Permission remains `review_gyms`. No new Permission is added.
+
+## 70.2 This section still excludes
+
+- a second gym for one owner
+- creating a branch, or storing a branch row. The branch overview is an empty list plus the current `maxBranches` entitlement
+- revenue, prices, and finance amounts on these responses
+- owner edits after `setup_in_progress`
+- deleting a gym
+
+## 70.3 Status rules
+
+```text
+setup_in_progress → pending     owner completes setup
+pending → active                activate
+active → inactive               deactivate
+active → suspended              suspend
+inactive → active               restore
+suspended → active              restore
+archived → active               restore
+inactive → archived             archive
+```
+
+No other new transition is allowed. Archive is only from `inactive`. Suspend and deactivate are only from `active`.
+
+## 70.4 Access
+
+A gym that is not `active` remains blocked from member, staff, subscription, finance, and communication actions by the existing active-gym checks. Sign-in is unchanged.
+
+## 70.5 Owner assignment
+
+Create and assign-owner both require an existing `Gym_Owner` account that does not already have a gym. The request does not create a user and does not accept a role.
+
+---
+
+# 71. Gym owner and user administration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/user-administration/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 70 still apply.
+
+## 71.1 This section adds only
+
+- Super Admin creation of a `Gym_Owner` account. Public registration still creates only `Gym_Owner` and still does not create a gym.
+- A platform-wide owner list and a user profile.
+- Owner profile edits for `displayName` and `contact`.
+- Account `disabledAt`, `lockedAt`, and `verifiedAt`.
+- Admin password-reset initiation through the existing reset email.
+- Login rows and revocable session rows. The access token remains a JWT. A token that carries a session id is rejected when that session is revoked, or when the account is disabled or locked.
+- Linking a `Gym_Owner` who has no gym to an existing organization. One owner still has at most one gym.
+- The Permission remains `manage_users`. Role assignment remains `PUT /users/role`.
+
+## 71.2 This section still excludes
+
+- creating a `Super_Admin` from registration or from `POST /users/owners`
+- assigning `Gym_Staff` through role assignment
+- changing a staff member's role or gym
+- returning a password, password hash, reset token, or session token
+- a second gym for one owner
+
+## 71.3 Access rules
+
+- Deactivate sets `disabledAt` and revokes open sessions. Activate clears `disabledAt` only.
+- Lock sets `lockedAt` and revokes open sessions. Unlock clears `lockedAt` only.
+- An admin cannot deactivate or lock the signed-in account.
+- A successful password reset clears `lockedAt` and revokes open sessions. It does not clear `disabledAt`.
+- Sign-in with a disabled account is 403 `Account is disabled`. Sign-in with a locked account is 403 `Account is locked`. A wrong password stays 401.
+
+---
+
+# 72. SaaS plan and entitlement administration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/saas-plan-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 71 still apply. This section supersedes only two sentences in §63.5: a plan with no subscription may be deleted, and a billing period follows the plan interval. Monthly remains one UTC calendar month. Quarterly is three and yearly is twelve.
+
+## 72.1 This section adds only
+
+- Plan `billingInterval` of `monthly`, `quarterly`, or `yearly`.
+- Plan and subscription `maxStorageBytes`. `null` means unlimited.
+- Module eligibility inside the existing feature flags: `custom_domain`, `member_app`, `crm`, and `analytics`.
+- Deletion of a plan that no subscription references.
+- Admin assignment, upgrade, downgrade, and an equal-price switch. These copy a new snapshot and do not create a platform charge.
+- Stored subscription status `suspended`, and resume to `active` while the period is still open.
+- Subscription history as the gym's subscription rows.
+
+## 72.2 This section still excludes
+
+- recording a payment, refund, invoice, commission, or settlement on the admin assignment routes
+- changing `markPaid`, which still records a platform charge
+- a domain product, member app, CRM product, or analytics product
+- enforcement beyond the existing member, staff, and branch limits
+- revenue on the Super Admin dashboard
+
+## 72.3 Access
+
+Plan create, update, and delete require `manage_plans`. Assignment, change, suspend, resume, and history require `manage_subscriptions`. Both stay locked on `Super_Admin`. An archived organization cannot receive a plan change. `expired` stays computed from the period end and is not stored.
+
+---
+
+# 73. Feature and module administration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/feature-module-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 72 still apply.
+
+## 73.1 This section adds only
+
+- A fixed catalog of ten modules: Owner Dashboard, Member Management, Attendance, Member App, Gym Website, Trainer Portal, CRM, WhatsApp Automation, Advanced Analytics, and Multi-branch.
+- Activation, deactivation, and rollout of `general` or `beta`.
+- A plan grant for each module, with a usage limit. `null` means unlimited.
+- An organization exception of `allow`, `deny`, or `beta`, with an optional replacement usage limit.
+- A read of the gym's effective module access. Plan grants apply only while a subscription is in effect. A beta module also needs a beta or allow exception.
+
+## 73.2 This section still excludes
+
+- adding or deleting module codes
+- renaming `basic`, `pro`, or `enterprise` to Starter, Growth, or Pro
+- building attendance, a gym website, a trainer portal, CRM, WhatsApp, a member app, or analytics
+- enforcing the new module grants on existing member, staff, finance, or communication routes
+- replacing `maxMembers`, `maxStaff`, `maxBranches`, or `maxStorageBytes`
+- a payment, invoice, or refund
+
+## 73.3 Access
+
+Every module route requires `manage_plans`. An archived organization cannot receive an exception. A deactivated module is unavailable even when a plan or an exception would otherwise grant it. A deny exception overrides a plan grant.
+
+---
+
+# 74. Domain and website administration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/domain-website-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 73 still apply. This section adds the domain and website records that §72 and §73 did not build.
+
+## 74.1 This section adds only
+
+- One SaaS apex domain, site name, and optional support email.
+- One subdomain per gym. The hostname is `{subdomain}.{apex domain}`.
+- One optional custom domain per gym. Mapping it requires the in-effect subscription snapshot to include `custom_domain`.
+- Ownership verification by a TXT lookup at `_fitmyfeat.{domain}`. Activation of that domain requires a successful lookup.
+- Recorded SSL status. An active subdomain is `active`. A custom domain is `pending` until it is verified and activated.
+- Website publication and a template catalog. Classic, Studio, and Compact are seeded.
+
+## 74.2 This section still excludes
+
+- issuing or renewing a certificate
+- writing DNS records at a provider
+- serving a public website or a page builder
+- a second domain of either kind for one gym
+- enforcing the `gym_website` module grant on these routes
+
+## 74.3 Access
+
+Every website route requires `review_gyms`. An archived organization cannot be changed. A subdomain label cannot be `www`, `api`, `admin`, `app`, `mail`, `static`, or `cdn`. A custom domain cannot be the apex domain or a name under it.
+
+---
+
+# 75. Platform role and permission administration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/platform-role-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 74 still apply. `GET /roles`, `POST /roles`, and `PATCH /roles/permissions` stay available. Locked `Super_Admin` permissions stay locked.
+
+## 75.1 This section adds only
+
+- Platform roles `Platform_Admin`, `Technical_Admin`, `Onboarding_Admin`, `Support_Admin`, and `Read_Only_Admin`.
+- A rank and optional parent. A parent outranks the child. `Super_Admin` is rank 100.
+- Flags for platform access, support access, and privileged access. Support access and privileged access are not combined.
+- Permission groups for platform operations, customer support, technical operations, gym onboarding, read-only access, and privileged access.
+- Privileged permissions `manage_roles` and `manage_platform_finance`. Only a privileged role can receive them.
+- Audit rows for role changes and permission-group changes.
+
+## 75.2 This section still excludes
+
+- deleting or re-ranking `Super_Admin`, `Gym_Owner`, or `Gym_Staff`
+- assigning `Gym_Staff` through `PUT /users/role`
+- creating a second permission name
+- changing staff role templates into platform roles
+- disabling a locked permission on `Super_Admin`
+
+## 75.3 Access
+
+Every new platform-role and permission-group route requires `manage_roles`. A role that still has users, or that still has child roles, cannot be deleted.
+
+---
+
+# 76. Platform configuration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/platform-configuration/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 75 still apply. `NODE_ENV`, CORS, the JWT lifetime, and provider secrets stay in the process environment.
+
+## 76.1 This section adds only
+
+- One `platform_settings` row for the SaaS name, support contact, web and app URLs, and a staging or production label.
+- Authentication policy `allowRegistration`, session age in minutes, and stored OTP length and lifetime.
+- Stored email and SMS provider choices, notification switches, local upload size, API version, and a request-limit count.
+- Maintenance mode and its message. Localization `en` or `hi`, an IANA time zone, brand name, and a primary color.
+- Read-only `runtimeEnvironment`, `emailSecretConfigured`, and `accessTokenMinutes` on the settings response.
+
+## 76.2 This section still excludes
+
+- storing or returning an API key, SMTP password, or SMS secret
+- changing `NODE_ENV`, CORS, or the JWT `expiresIn` from the database
+- sending OTP or SMS
+- switching the logo upload driver
+- enforcing a rate limit when the stored limit is 0
+
+## 76.3 Access
+
+`GET /platform-settings` and `PATCH /platform-settings` require `manage_roles`. While maintenance is on, only `GET /health`, `POST /auth/sign-in`, and an authenticated `Super_Admin` proceed. Closed registration rejects `POST /auth/register`. A token with a session id expires when that session is older than `sessionMinutes`. If the settings table is missing, those checks stay open.
+
+---
+
+# 77. Technical monitoring and operations
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/technical-operations/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 76 still apply. `GET /dashboard` and `GET /dashboard/operations` stay unchanged.
+
+## 77.1 This section adds only
+
+- A process snapshot for API usage, CPU count, load average, and memory.
+- A database check with `SELECT 1`, latency, and the current connection count when Postgres exposes it.
+- Redis and queue status. This process has no Redis client and no job queue, so those reads stay `not_configured` unless `REDIS_URL` is present, in which case Redis is `not_checked`.
+- Backend exceptions already captured in the process, plus frontend log lines posted by a dashboard user.
+- The daily reminder job and its last recorded run.
+- Local logo-storage size.
+- Backup, restore, deployment, and incident records.
+- The settings environment label beside the process environment.
+- Failed, disabled, and locked sign-ins from the last 24 hours. The response includes the account email and no password or hash.
+
+## 77.2 This section still excludes
+
+- reading or returning provider secrets
+- opening a Redis connection or adding a queue
+- running `pg_dump`, `pg_restore`, or any other command that copies or replaces the database
+- deploying a release from a deployment record
+- changing `GET /dashboard/operations`
+
+## 77.3 Access
+
+Monitoring reads and frontend log lines require `view_dashboard`. Recording a backup, restore, deployment, or incident, and resolving or completing those records, requires `manage_roles`. A restore is stored only after the body contains `confirmation: "RESTORE"`. Completing it sets the record to `completed` and returns `executed: false`.
+
+---
+
+# 78. Support and customer success
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/support-customer-success/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 77 still apply. `GET /organizations/:id/history` stays the paged organization audit.
+
+## 78.1 This section adds only
+
+- Gym support tickets with priority, resolution status, an assignee, and internal notes.
+- A support read of the latest organization audit rows.
+- Onboarding steps `account`, `profile`, `subscription`, `staff`, and `website`, each `pending` or `done`.
+- Draft and published announcements, release notes, and knowledge-base articles.
+- A platform notification record with `delivery: "recorded"` and `sent: false`.
+- Customer feedback with a rating from 1 to 5 and status `new`, `reviewed`, or `archived`.
+
+## 78.2 This section still excludes
+
+- a gym-owner ticket inbox
+- emailing or texting an announcement or notification
+- changing gym status from an onboarding step
+- a second organization audit log
+
+## 78.3 Access
+
+Every support route requires `review_gyms`. An assignee must belong to a role with support access or platform access. A gym owner or gym staff user cannot be assigned. Ticket status `assigned` is set by the assign route, not by a priority update.
+
+---
+
+# 79. Audit and security management
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/audit-security/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 78 still apply. Existing organization history, user login pages, and `POST /users/:id/sessions/:sessionId/revoke` stay available.
+
+## 79.1 This section adds only
+
+- A read of audit rows by category: platform, organization, permission, tenant, subscription, support, and admin.
+- Login history and failed sign-ins from `user_logins`, including the account email and no password or hash.
+- Derived security alerts for five or more failed sign-ins in 60 minutes, and for locked or disabled sign-ins in 24 hours.
+- A platform session list and a revoke route that also writes `session_revoked`.
+- Process-scoped API access lines with method, path, and status. The path has no query string.
+- A data-access row when an operator opens an organization activity list or a user's login list through this module.
+- Audit rows for admin subscription assignment, change, suspension, and resume.
+- Audit rows for opening a support ticket, assigning it, and adding an internal note. The note text is not copied into the audit row.
+
+## 79.2 This section still excludes
+
+- storing request bodies, tokens, passwords, or provider secrets
+- a durable warehouse of every API call
+- replacing the paged organization history or the user administration session routes
+
+## 79.3 Access
+
+Audit reads require `view_dashboard`. `POST /audit/sessions/:id/revoke` requires `manage_users`.
+
+---
+
+# 80. SaaS onboarding management
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/saas-onboarding/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 79 still apply. Registration, organization creation, plan assignment, module grants, subdomain assignment, gym setup, and activation stay on their existing routes. The support onboarding checklist stays a separate manual record.
+
+## 80.1 This section adds only
+
+- A derived onboarding pipeline: registration, organization, owner, plan, features, subdomain, login, setup, and active.
+- The current stage is the first stage that is not done. A gym is complete only when every stage is done.
+- Owners who have registered and do not yet have a gym, shown at the organization stage.
+- A count of incomplete and fully active gyms.
+
+## 80.2 This section still excludes
+
+- a second registration or activation route
+- changing gym status from this module
+- treating the manual support checklist as this pipeline
+
+## 80.3 Access
+
+`GET /onboarding` and `GET /onboarding/:id` require `review_gyms`. Archived gyms stay off the list and remain available by id.
+
+---
+
+# 81. Gym owner business overview
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/gym-owner-dashboard/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 80 still apply. `GET /dashboard`, `GET /dashboard/operations`, and `GET /dashboard/activity` stay the platform reads.
+
+## 81.1 This section adds only
+
+- `GET /gym/overview` for the caller's active gym.
+- Counts of active, inactive, and left members, new registrations from the last 30 days, and memberships expiring within 7 days.
+- Membership distribution by product name.
+- Renewal counts for the current UTC month and the last 30 days, with no amounts.
+- Trainer and staff counts.
+- Derived notifications for new registrations and expiring memberships.
+- A recent activity list from gym audit rows, member registration, and membership payment actions.
+
+## 81.2 This section still excludes
+
+- paise amounts, invoices, and platform revenue
+- any change to the four keys of `GET /dashboard`
+
+Attendance counts come from §85. Lead counts come from §88. Upcoming class labels come from §89.
+
+## 81.3 Access
+
+The overview requires member view access: `manage_members` for a gym owner, or `canView` for staff. The gym must be `active`.
+
+---
+
+# 82. Gym profile configuration
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/gym-profile-configuration/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 81 still apply. `PATCH /gyms/me/profile`, `PATCH /gyms/me/setup`, and `POST /gyms/me/logo` stay locked after `setup_in_progress`.
+
+## 82.1 This section adds only
+
+- A gym configuration for phone, public email, opening and closing times, two colors, policies, facilities, and string settings.
+- A logo upload on `POST /gyms/me/configuration/logo` that can replace the existing logo after setup.
+- Gym holidays by date.
+- Gym branches limited by the in-effect subscription `maxBranches`.
+- The organization branch read returns those stored branches.
+
+## 82.2 This section still excludes
+
+- changing gym name, description, address, or timing through this configuration
+- a second gym for one owner
+- branding on `PATCH /gyms/me/profile`
+
+## 82.3 Access
+
+Configuration, holidays, branches, and the configuration logo require `manage_gym_setup`. An archived gym cannot be changed. A plan with `maxBranches` of 0 cannot add a branch. A branch that still has members cannot be deleted.
+
+---
+
+# 83. Member records
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 82 still apply. Leave, restore, membership assignment, renew, switch, freeze, and unfreeze stay as they are.
+
+## 83.1 This section adds only
+
+- An account status of `active`, `inactive`, or `suspended`, separate from membership status and from `leftAt`.
+- A required member image on create, returned as `imageValue`. Edit can replace that image. Import does not include an image.
+- Internal note entries, private documents, a derived history, CSV export, and JSON import.
+- Transfer of a member onto a branch that the gym already stores.
+
+## 83.2 This section still excludes
+
+- a member login or a second user account
+- changing `leftAt` through activate, deactivate, or suspend
+- deleting a member, a membership, or a payment
+- attendance, QR, or a public document URL
+
+## 83.3 Access
+
+The new reads use member view access. Status changes, notes, documents, transfer, and import use the same create or manage access as the existing member routes. The gym must be `active`. A left member cannot be changed by these routes.
+
+---
+
+# 84. Membership management
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/membership-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 83 still apply. Assign, renew, switch, freeze, and unfreeze keep their payment records.
+
+## 84.1 This section adds only
+
+- A plan interval of `monthly`, `quarterly`, or `yearly`, stored as 30, 90, or 365 days.
+- Plan benefits and a rules text on the membership product.
+- Extension by 1 to 90 days, with no payment.
+- Upgrade and downgrade, which use the existing switch and its payment, checked against the current snapshot price.
+- A cancellation request that ends the current period only when approved.
+- Expired membership list and plan history from payments, extensions, and cancellations.
+
+## 84.2 This section still excludes
+
+- a second membership on one member
+- editing or deleting a payment
+- refunds and unused-day credit
+- deleting a membership product
+
+## 84.3 Access
+
+Product create stays member create access. Product edit, extension, upgrade, downgrade, and cancellation stay member manage access. Expired memberships, cancellation list, and history use member view access. The gym must be `active`.
+
+---
+
+# 85. Attendance
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/attendance-management/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 84 still apply. `GET /dashboard` stays the four platform counts.
+
+## 85.1 This section adds only
+
+- A visit with a check-in, an optional check-out, and a source of `manual` or `qr`.
+- A member attendance code used by the QR check-in. The API does not generate an image.
+- Daily and monthly reports, visit history, a correction, and absence alerts.
+- Real attendance counts on `GET /gym/overview`: `recorded` is true, `today` is the distinct members checked in today, and `month` is the daily counts for the current UTC month.
+
+## 85.2 This section still excludes
+
+- a member login
+- a public QR image or a camera
+- SMS or email alerts
+- lead and class records
+
+## 85.3 Access
+
+History, reports, alerts, and the attendance code use member view access. Check-in uses member create access. Check-out and correction use member manage access. The gym must be `active`. Check-in requires a member who has not left, an active account, and a membership in effect. A second open visit is rejected.
+
+---
+
+# 86. Staff operations
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/staff-operations/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 85 still apply. Creating staff, templates, the three flags, disable, enable, and `GET /audit-log` stay as they are.
+
+## 86.1 This section adds only
+
+- Roster reads for trainers, reception, and managers.
+- A staff phone and bio.
+- One trainer assigned to a member.
+- Weekly shifts, a present or absent mark per day, and leave requests.
+- Staff activity remains the existing gym audit log.
+
+## 86.2 This section still excludes
+
+- a new permission name
+- deleting a staff account
+- payroll
+- member attendance on a staff route
+
+## 86.3 Access
+
+Every new route requires `manage_staff` and an active gym. A receptionist is stored with title `reception`. A manager is a staff member whose template is `Manager`. The title still does not grant the three flags.
+
+---
+
+# 87. Workout and diet
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/workout-diet/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 86 still apply. Member attendance and `GET /dashboard` stay unchanged.
+
+## 87.1 This section adds only
+
+- An exercise library with the categories chest, back, legs, shoulders, arms, core, cardio, and full body.
+- One private image or short video on an exercise.
+- Workout templates and diet templates.
+- One assigned workout, with weekdays, and one assigned diet per member.
+- Progress rows in grams and trainer feedback.
+
+## 87.2 This section still excludes
+
+- a public media URL
+- video transcoding
+- a second current workout or diet for one member
+
+## 87.3 Access
+
+Reads use member view access. Library edits, assignment, progress, and feedback use member manage access. The gym must be active. A staff trainer can add feedback only for a member assigned to that trainer. The gym owner can add feedback for any member.
+
+---
+
+# 88. Leads and CRM
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/lead-crm/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 87 still apply. `GET /dashboard` stays unchanged. Follow-ups are stored and are not sent by email or SMS.
+
+## 88.1 This section adds only
+
+- A lead with source `manual`, `website`, or `walk_in`.
+- Stages `new`, `contacted`, `trial`, `converted`, and `lost`. A lost lead stores a reason.
+- One optional sales assignee. Any enabled staff account can be assigned.
+- Follow-ups, trial sessions, notes, and a history of those interactions.
+- A public website enquiry for an active published subdomain.
+- Conversion counts on `GET /leads/reports/conversion` and on `GET /gym/overview`.
+
+## 88.2 This section still excludes
+
+- sending a reminder
+- creating a member automatically when a lead is converted
+- a new permission name
+
+## 88.3 Access
+
+The public enquiry is `POST /website-enquiries`. The other reads use member view access. Creating a lead uses member create access. Stage changes, assignment, notes, follow-ups, and trials use member manage access. The gym must be active. A converted or lost lead rejects a new note, follow-up, trial, or assignment.
+
+---
+
+# 90. Gym website content
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/gym-website/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 89 still apply. The §74 admin routes stay on `review_gyms`. This section does not serve HTML, issue a certificate, or write DNS.
+
+## 90.1 This section adds only
+
+- Page content for the headline, introduction, about text, facilities, testimonials, and a private gallery.
+- Selected trainer profiles and selected membership plans.
+- Contact fields that fall back to the gym profile when empty.
+- SEO title and description.
+- Owner publishing, template choice, and the existing custom-domain checks.
+- A public JSON page for a published, active subdomain.
+- A public trial booking that stores a website lead and one scheduled trial.
+
+## 90.2 This section still excludes
+
+- a rendered public website
+- a second logo or a second pair of brand colors
+- a second custom domain
+- sending the enquiry or the trial request
+
+## 90.3 Access
+
+Owner edits require `manage_gym_setup` and an active gym. Logo, colors, phone, and public email stay on the gym configuration routes. `GET /website-pages/:subdomain` is public only when the subdomain is active, the gym is active, and the site is published. Closing enquiries or trials rejects the public form.
+
+---
+
+# 89. Classes and sessions
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/class-sessions/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 88 still apply. `GET /dashboard` stays unchanged. No booking message is sent.
+
+## 89.1 This section adds only
+
+- A fitness class with a capacity of 1 to 100 and one optional trainer.
+- A weekly schedule of weekday and time slots.
+- A session for a date, created when that day is listed.
+- Bookings in `requested`, `waiting`, `approved`, `cancelled`, `attended`, or `missed`.
+- A class report and upcoming labels on `GET /gym/overview`.
+
+## 89.2 This section still excludes
+
+- a member login
+- sending a booking message
+- a new permission name
+
+## 89.3 Access
+
+Reads and reports use member view access. Creating a class or a booking uses member create access. Schedule, trainer, capacity, approval, cancellation, and participation use member manage access. The gym must be active. A trainer must have title `trainer` and an enabled account. Approved, attended, and missed bookings use a seat. A further booking waits. Cancelling a booking does not approve the next waiting member.
+
+---
+
+# 91. Member app management
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-app/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 90 still apply. Members still have no login. `GET /dashboard` stays unchanged.
+
+## 91.1 This section adds only
+
+- An app name and optional colors. The gym logo stays the logo.
+- Switches for workouts, diet, membership, attendance, announcements, and communication.
+- Visibility flags for workout detail, diet portions, membership fields, and the QR code.
+- An app-enabled flag per member that does not change account status.
+- Announcements, stored push notifications, and stored member messages.
+
+## 91.2 This section still excludes
+
+- a member login
+- a push provider, email, or SMS
+- a change to the workout library, diet plans, payments, or staff attendance routes
+
+## 91.3 Access
+
+Every route requires `manage_gym_setup` and an active gym. A notification and a member message are stored with `delivery: "recorded"` and `sent: false`.
+
+---
+
+# 92. Marketing and retention
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/marketing/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 91 still apply. Existing message templates and `/gym-communications` stay unchanged. `GET /dashboard` stays unchanged.
+
+## 92.1 This section adds only
+
+- Offers and coupons as percent discounts. A redemption does not change a payment.
+- One referral program and loyalty points.
+- Lead and member campaigns, renewal reminders, and birthday messages.
+- WhatsApp, SMS, and email as enabled channels with no stored credentials.
+- Fitness challenges and rewards paid in points.
+
+## 92.2 This section still excludes
+
+- calling WhatsApp, an SMS gateway, Resend, or any other sender
+- a payment discount
+- a new permission name
+
+## 92.3 Access
+
+Every route requires `manage_communications` and an active gym. A campaign is stored with `delivery: "recorded"` and `sent: false`. A disabled channel cannot be used for a campaign.
+
+---
+
+# 93. Reports and analytics
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/reports/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 92 still apply. `GET /dashboard` stays unchanged. The daily and monthly attendance routes, the lead conversion route, and the class range report stay unchanged.
+
+## 93.1 This section adds only
+
+- `GET /reports` for the caller's active gym.
+- Current member, membership, attendance, renewal, and lead counts.
+- Trainer assignments, class participation for the current UTC month, retention, branch counts, and the newest gym audit rows.
+
+## 93.2 This section still excludes
+
+- payment amounts
+- a date query on this route
+- any change to the four keys of `GET /dashboard`
+
+## 93.3 Access
+
+The report uses member view access. The gym must be active. Active and inactive members use the same definitions as §81.
+
+---
+
+# 94. Inventory and equipment
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/inventory/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 93 still apply. `GET /dashboard` stays unchanged.
+
+## 94.1 This section adds only
+
+- Equipment with a fixed category and a status of available, in use, maintenance, or retired.
+- Maintenance schedules and repair history.
+- Inventory items, stock changes, suppliers, and a low-stock list.
+- Purchase records that increase stock. The amount is stored in paise and is not added to expenses.
+
+## 94.2 This section still excludes
+
+- a sent low-stock message
+- a change to the four keys of `GET /dashboard`
+- payment amounts on the overview or the reports snapshot
+
+## 94.3 Access
+
+Every route requires `manage_gym_setup` and an active gym. A retired asset cannot receive a new maintenance schedule.
+
+---
+
+# 95. Member support and communication
+
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-support/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 94 still apply. `GET /dashboard` stays unchanged. Platform `/support`, `/gym-communications`, member-app announcements, and workout trainer feedback stay unchanged.
+
+## 95.1 This section adds only
+
+- Member complaints and support requests under `/member-support`.
+- Ticket notes, status tracking, and a stored resolution.
+- Member feedback that can be marked reviewed.
+- Trainer messages stored with `delivery: "recorded"` and `sent: false`.
+- Gym announcements that can be published without sending a message.
+
+## 95.2 This section still excludes
+
+- email, SMS, WhatsApp, and push delivery
+- any change to platform support tickets
+- any change to the four keys of `GET /dashboard`
+
+## 95.3 Access
+
+Reads require member view. New tickets, feedback, and announcements require member create. Status, resolution, notes, review, trainer messages, and announcement edits require member manage. The gym must be active. A resolved or closed ticket cannot take another note.
+

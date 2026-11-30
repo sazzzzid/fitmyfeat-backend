@@ -6,6 +6,7 @@ export const SUBSCRIPTION_STATUSES = [
   'active',
   'failed',
   'expired',
+  'suspended',
 ] as const;
 
 export type ReportedSubscriptionStatus =

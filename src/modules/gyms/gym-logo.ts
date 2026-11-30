@@ -1,7 +1,6 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export const LOGO_TOO_LARGE = 'Gym logo must be an image';
 export const LOGO_REQUIRED = 'Gym logo must be an image';
 export const MAX_LOGO_BYTES = 2_000_000;
 
@@ -49,6 +48,40 @@ export async function writeGymLogo(
   );
   await writeFile(join(directory, `${gymId}${extension}`), bytes);
   return `/uploads/gym-logos/${gymId}${extension}`;
+}
+
+export async function readLogoStorage(
+  directory = GYM_LOGO_DIRECTORY,
+): Promise<{ bytes: number; fileCount: number }> {
+  let names: string[];
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (isMissingDirectory(error)) {
+      return { bytes: 0, fileCount: 0 };
+    }
+    throw error;
+  }
+  let bytes = 0;
+  let fileCount = 0;
+  for (const name of names) {
+    const info = await stat(join(directory, name));
+    if (!info.isFile()) {
+      continue;
+    }
+    bytes += info.size;
+    fileCount += 1;
+  }
+  return { bytes, fileCount };
+}
+
+function isMissingDirectory(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code: unknown }).code === 'ENOENT'
+  );
 }
 
 function matchesSignature(bytes: Buffer, type: LogoType): boolean {
