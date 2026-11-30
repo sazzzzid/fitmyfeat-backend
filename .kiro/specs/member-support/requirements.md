@@ -8,5 +8,5 @@
 4. A message to a trainer is stored with delivery recorded and sent false.
 5. Gym announcements are stored and can be published. Nothing is sent.
 6. The gym must be active. Reads use member view, new records use member create, and updates use member manage.
-7. Platform support, gym communications, member-app announcements, and workout feedback stay unchanged.
+7. Platform support and gym communications stay unchanged.
 8. `GET /dashboard` stays unchanged.

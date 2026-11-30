@@ -52,7 +52,7 @@ describe('gym reports', () => {
     expect(body.body.members).toEqual({ total: 1, active: 0, inactive: 1, left: 0 });
     expect(body.body.attendance.recorded).toBe(true);
     expect(body.body.leads).toMatchObject({ recorded: true, enquiries: 0, conversions: 0, conversionPercent: 0 });
-    expect(body.body.classes.recorded).toBe(true);
+    expect(body.body).not.toHaveProperty('classes');
     expect(body.body.retention).toEqual({ total: 1, retained: 1, left: 0, retentionPercent: 100 });
     expect(body.body.branches.unassigned).toEqual({ members: 1, activeMembers: 0 });
     expect(JSON.stringify(body.body)).not.toContain('Paise');

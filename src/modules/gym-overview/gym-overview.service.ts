@@ -3,7 +3,6 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { StaffService } from '../staff/staff.service.js';
 import { attendanceSummary, monthRange, utcDay } from '../attendance/attendance-rules.js';
 import { leadOverview } from '../leads/lead-rules.js';
-import { upcomingClasses } from '../classes/class-rules.js';
 import { ACTIVITY_LIMIT, memberOverview, renewalCounts } from './gym-overview-rules.js';
 
 const GYM_NOT_ACTIVE = 'Gym overview requires an active gym';
@@ -22,7 +21,7 @@ export class GymOverviewService {
     }
     const now = new Date();
     const month = monthRange(utcDay(now).slice(0, 7));
-    const [members, payments, staff, audits, visits, leads, slots] = await Promise.all([
+    const [members, payments, staff, audits, visits, leads] = await Promise.all([
       this.prisma.member.findMany({
         where: { gymId: gym.id },
         include: { membership: true },
@@ -47,10 +46,6 @@ export class GymOverviewService {
         select: { memberId: true, checkedInAt: true },
       }),
       this.prisma.lead.findMany({ where: { gymId: gym.id }, select: { stage: true } }),
-      this.prisma.classSlot.findMany({
-        where: { gymId: gym.id, fitnessClass: { active: true } },
-        select: { weekday: true, starts: true, fitnessClass: { select: { name: true } } },
-      }),
     ]);
     const summary = memberOverview(
       members.map((member) => ({
@@ -79,7 +74,6 @@ export class GymOverviewService {
       attendance: attendanceSummary(visits, now),
       leads: leadOverview(leads.map((lead) => lead.stage)),
       renewals: renewalCounts(payments, now),
-      classes: upcomingClasses(slots.map((slot) => ({ name: slot.fitnessClass.name, weekday: slot.weekday, starts: slot.starts })), now),
       trainers: {
         trainerCount: trainers.length,
         activeTrainerCount: trainers.filter((person) => person.disabledAt === null).length,

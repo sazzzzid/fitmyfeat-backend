@@ -40,9 +40,9 @@ describe('gym owner overview', () => {
       inactiveMembers: 0,
       attendance: { recorded: true, today: 0 },
       leads: { recorded: true, enquiries: 0, conversions: 0 },
-      classes: { recorded: true, upcoming: [] },
       renewals: { thisMonth: 0, last30Days: 0 },
     });
+    expect(body.body).not.toHaveProperty('classes');
     expect(body.body.trainers.staffCount).toBe(0);
     expect(JSON.stringify(body.body)).not.toContain('Paise');
     const platformDashboard = await request(server()).get('/dashboard').set(as(admin)).expect(200);

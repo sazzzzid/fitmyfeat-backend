@@ -2,7 +2,7 @@
 
 ## Introduction
 
-This phase returns one current report for the gym. The user confirmed it on 2026-11-29. The existing attendance, lead, and class report routes stay available.
+This phase returns one current report for the gym. The user confirmed it on 2026-11-29. The existing attendance and lead report routes stay available.
 
 ## Requirements
 
@@ -16,7 +16,6 @@ This phase returns one current report for the gym. The user confirmed it on 2026
 ### Requirement 2: Operations
 
 1. The trainer section SHALL count assigned members and present days in the current UTC month.
-2. The class section SHALL count this month's sessions, bookings that are not cancelled, and attended bookings.
-3. Retention SHALL be the share of members who have not left.
-4. The branch section SHALL count staying and active members for each branch and for members with no branch.
-5. Activity SHALL be the newest 20 gym audit rows, with the action and actor email only.
+2. Retention SHALL be the share of members who have not left.
+3. The branch section SHALL count staying and active members for each branch and for members with no branch.
+4. Activity SHALL be the newest 20 gym audit rows, with the action and actor email only.

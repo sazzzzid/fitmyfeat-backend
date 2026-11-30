@@ -2343,7 +2343,7 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 - paise amounts, invoices, and platform revenue
 - any change to the four keys of `GET /dashboard`
 
-Attendance counts come from §85. Lead counts come from §88. Upcoming class labels come from §89.
+Attendance counts come from §85. Lead counts come from §88. The overview has no class data.
 
 ## 81.3 Access
 
@@ -2441,7 +2441,7 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 - a member login
 - a public QR image or a camera
 - SMS or email alerts
-- lead and class records
+- lead records
 
 ## 85.3 Access
 
@@ -2476,25 +2476,7 @@ Every new route requires `manage_staff` and an active gym. A receptionist is sto
 
 # 87. Workout and diet
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/workout-diet/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 86 still apply. Member attendance and `GET /dashboard` stay unchanged.
-
-## 87.1 This section adds only
-
-- An exercise library with the categories chest, back, legs, shoulders, arms, core, cardio, and full body.
-- One private image or short video on an exercise.
-- Workout templates and diet templates.
-- One assigned workout, with weekdays, and one assigned diet per member.
-- Progress rows in grams and trainer feedback.
-
-## 87.2 This section still excludes
-
-- a public media URL
-- video transcoding
-- a second current workout or diet for one member
-
-## 87.3 Access
-
-Reads use member view access. Library edits, assignment, progress, and feedback use member manage access. The gym must be active. A staff trainer can add feedback only for a member assigned to that trainer. The gym owner can add feedback for any member.
+Removed on 2026-12-01. The owner frontend no longer has this screen. Its routes, tables, and `.kiro/specs/workout-diet/` were deleted, and migration `20261201000000_remove_classes_workouts_inventory_member_app` drops the tables. Do not add exercises, workout or diet templates, member workouts or diets, progress rows, or trainer feedback back unless the user asks for it again.
 
 ---
 
@@ -2552,49 +2534,13 @@ Owner edits require `manage_gym_setup` and an active gym. Logo, colors, phone, a
 
 # 89. Classes and sessions
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/class-sessions/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 88 still apply. `GET /dashboard` stays unchanged. No booking message is sent.
-
-## 89.1 This section adds only
-
-- A fitness class with a capacity of 1 to 100 and one optional trainer.
-- A weekly schedule of weekday and time slots.
-- A session for a date, created when that day is listed.
-- Bookings in `requested`, `waiting`, `approved`, `cancelled`, `attended`, or `missed`.
-- A class report and upcoming labels on `GET /gym/overview`.
-
-## 89.2 This section still excludes
-
-- a member login
-- sending a booking message
-- a new permission name
-
-## 89.3 Access
-
-Reads and reports use member view access. Creating a class or a booking uses member create access. Schedule, trainer, capacity, approval, cancellation, and participation use member manage access. The gym must be active. A trainer must have title `trainer` and an enabled account. Approved, attended, and missed bookings use a seat. A further booking waits. Cancelling a booking does not approve the next waiting member.
+Removed on 2026-12-01. The owner frontend no longer has this screen. Its routes, tables, and `.kiro/specs/class-sessions/` were deleted, and migration `20261201000000_remove_classes_workouts_inventory_member_app` drops the tables. Do not add classes, schedules, sessions, bookings, or class counts on `GET /gym/overview` and `GET /reports` back unless the user asks for it again.
 
 ---
 
 # 91. Member app management
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-app/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 90 still apply. Members still have no login. `GET /dashboard` stays unchanged.
-
-## 91.1 This section adds only
-
-- An app name and optional colors. The gym logo stays the logo.
-- Switches for workouts, diet, membership, attendance, announcements, and communication.
-- Visibility flags for workout detail, diet portions, membership fields, and the QR code.
-- An app-enabled flag per member that does not change account status.
-- Announcements, stored push notifications, and stored member messages.
-
-## 91.2 This section still excludes
-
-- a member login
-- a push provider, email, or SMS
-- a change to the workout library, diet plans, payments, or staff attendance routes
-
-## 91.3 Access
-
-Every route requires `manage_gym_setup` and an active gym. A notification and a member message are stored with `delivery: "recorded"` and `sent: false`.
+Removed on 2026-12-01. The owner frontend no longer has this screen. Its routes, tables, and `.kiro/specs/member-app/` were deleted, and migration `20261201000000_remove_classes_workouts_inventory_member_app` drops the tables. Do not add member app settings, app access flags, app announcements, app notifications, or app messages back unless the user asks for it again. The `member_app` platform module and plan feature flag stay, because §72 and §73 own them.
 
 ---
 
@@ -2624,13 +2570,13 @@ Every route requires `manage_communications` and an active gym. A campaign is st
 
 # 93. Reports and analytics
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/reports/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 92 still apply. `GET /dashboard` stays unchanged. The daily and monthly attendance routes, the lead conversion route, and the class range report stay unchanged.
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/reports/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 92 still apply. `GET /dashboard` stays unchanged. The daily and monthly attendance routes and the lead conversion route stay unchanged.
 
 ## 93.1 This section adds only
 
 - `GET /reports` for the caller's active gym.
 - Current member, membership, attendance, renewal, and lead counts.
-- Trainer assignments, class participation for the current UTC month, retention, branch counts, and the newest gym audit rows.
+- Trainer assignments, retention, branch counts, and the newest gym audit rows. The report has no class data.
 
 ## 93.2 This section still excludes
 
@@ -2646,30 +2592,13 @@ The report uses member view access. The gym must be active. Active and inactive 
 
 # 94. Inventory and equipment
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/inventory/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 93 still apply. `GET /dashboard` stays unchanged.
-
-## 94.1 This section adds only
-
-- Equipment with a fixed category and a status of available, in use, maintenance, or retired.
-- Maintenance schedules and repair history.
-- Inventory items, stock changes, suppliers, and a low-stock list.
-- Purchase records that increase stock. The amount is stored in paise and is not added to expenses.
-
-## 94.2 This section still excludes
-
-- a sent low-stock message
-- a change to the four keys of `GET /dashboard`
-- payment amounts on the overview or the reports snapshot
-
-## 94.3 Access
-
-Every route requires `manage_gym_setup` and an active gym. A retired asset cannot receive a new maintenance schedule.
+Removed on 2026-12-01. The owner frontend no longer has this screen. Its routes, tables, and `.kiro/specs/inventory/` were deleted, and migration `20261201000000_remove_classes_workouts_inventory_member_app` drops the tables. Do not add equipment, maintenance, repairs, suppliers, inventory items, stock changes, or purchases back unless the user asks for it again. Purchases never created expenses, so the finance ledger is unchanged.
 
 ---
 
 # 95. Member support and communication
 
-The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-support/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 94 still apply. `GET /dashboard` stays unchanged. Platform `/support`, `/gym-communications`, member-app announcements, and workout trainer feedback stay unchanged.
+The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/specs/member-support/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 94 still apply. `GET /dashboard` stays unchanged. Platform `/support` and `/gym-communications` stay unchanged. Member feedback here is not the removed workout trainer feedback.
 
 ## 95.1 This section adds only
 

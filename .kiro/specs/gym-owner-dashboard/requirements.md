@@ -20,7 +20,7 @@ This phase gives a gym owner one business summary for their own gym. It does not
 1. THE trainer overview SHALL count trainers and other staff, including disabled staff.
 2. Notifications SHALL report the new-registration count and the expiring-membership count.
 3. Recent activities SHALL include gym audit rows, member registration, and membership payment actions.
-4. Attendance, leads, and classes SHALL be reported as not recorded.
+4. Attendance and lead counts SHALL come from their own modules. THE overview SHALL NOT include class data.
 
 ### Requirement 3: Access
 

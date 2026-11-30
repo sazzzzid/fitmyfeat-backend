@@ -452,18 +452,10 @@ model Gym {
   configuration    GymConfiguration?
   holidays         GymHoliday[]
   branches         GymBranch[]
-  exercises        Exercise[]
-  workoutTemplates WorkoutTemplate[]
-  dietTemplates    DietTemplate[]
   leads            Lead[]
-  classes          FitnessClass[]
   websiteContent   GymWebsiteContent?
   websiteGallery   WebsiteGalleryImage[]
   websiteTestimonials WebsiteTestimonial[]
-  memberApp        MemberApp?
-  appAnnouncements AppAnnouncement[]
-  appNotifications AppNotification[]
-  appMessages      AppMessage[]
   marketing        MarketingSettings?
   offers           Promotion[]
   coupons          Coupon[]
@@ -471,10 +463,6 @@ model Gym {
   campaigns        Campaign[]
   challenges       Challenge[]
   rewards          Reward[]
-  equipment        Equipment[]
-  suppliers        Supplier[]
-  inventoryItems   InventoryItem[]
-  purchases        Purchase[]
   memberIssues     MemberIssue[]
   memberFeedback   MemberFeedback[]
   trainerMessages  TrainerMessage[]
@@ -704,14 +692,7 @@ model Member {
   cancellations MembershipCancellation[]
   visits        AttendanceVisit[]
   trainer       MemberTrainer?
-  workout       MemberWorkout?
-  diet          MemberDiet?
-  progress      MemberProgress[]
-  trainerFeedback TrainerFeedback[]
   convertedLeads  Lead[]
-  classBookings   ClassBooking[]
-  appAccess       MemberAppAccess?
-  appMessages     AppMessage[]
   birthday        MemberBirthday?
   loyalty         LoyaltyAccount?
   referralsMade   Referral[]
@@ -935,9 +916,7 @@ model StaffMember {
   attendance StaffAttendance[]
   leave      StaffLeave[]
   trainees   MemberTrainer[]
-  feedback   TrainerFeedback[]
   assignedLeads Lead[]
-  classes       FitnessClass[]
   trainerMessages TrainerMessage[]
 
   @@index([gymId])
@@ -995,128 +974,6 @@ model StaffLeave {
 
   @@index([gymId, status])
   @@map("staff_leave")
-}
-
-model Exercise {
-  id               String            @id @default(uuid()) @db.Uuid
-  gymId            String            @map("gym_id") @db.Uuid
-  name             String            @db.Text
-  category         String            @db.Text
-  instructions     String?           @db.Text
-  mediaStoredName  String?           @map("media_stored_name") @db.Text
-  mediaContentType String?           @map("media_content_type") @db.Text
-  mediaFileName    String?           @map("media_file_name") @db.Text
-  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym              Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  items            WorkoutExercise[]
-
-  @@index([gymId, category])
-  @@map("exercises")
-}
-
-model WorkoutTemplate {
-  id        String            @id @default(uuid()) @db.Uuid
-  gymId     String            @map("gym_id") @db.Uuid
-  name      String            @db.Text
-  notes     String?           @db.Text
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym       Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  exercises WorkoutExercise[]
-  assignments MemberWorkout[]
-
-  @@index([gymId])
-  @@map("workout_templates")
-}
-
-model WorkoutExercise {
-  id           String          @id @default(uuid()) @db.Uuid
-  templateId   String          @map("template_id") @db.Uuid
-  exerciseId   String          @map("exercise_id") @db.Uuid
-  sortOrder    Int             @map("sort_order")
-  sets         Int
-  reps         Int
-  restSeconds  Int             @default(0) @map("rest_seconds")
-  template     WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  exercise     Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
-
-  @@index([templateId])
-  @@map("workout_exercises")
-}
-
-model MemberWorkout {
-  memberId   String          @id @map("member_id") @db.Uuid
-  gymId      String          @map("gym_id") @db.Uuid
-  templateId String          @map("template_id") @db.Uuid
-  weekdays   Int[]
-  member     Member          @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  template   WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-
-  @@map("member_workouts")
-}
-
-model DietTemplate {
-  id        String         @id @default(uuid()) @db.Uuid
-  gymId     String         @map("gym_id") @db.Uuid
-  name      String         @db.Text
-  notes     String?        @db.Text
-  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym       Gym            @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  items     DietItem[]
-  assignments MemberDiet[]
-
-  @@index([gymId])
-  @@map("diet_templates")
-}
-
-model DietItem {
-  id         String       @id @default(uuid()) @db.Uuid
-  templateId String       @map("template_id") @db.Uuid
-  sortOrder  Int          @map("sort_order")
-  meal       String       @db.Text
-  name       String       @db.Text
-  portion    String       @db.Text
-  template   DietTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-
-  @@index([templateId])
-  @@map("diet_items")
-}
-
-model MemberDiet {
-  memberId   String       @id @map("member_id") @db.Uuid
-  gymId      String       @map("gym_id") @db.Uuid
-  templateId String       @map("template_id") @db.Uuid
-  member     Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  template   DietTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-
-  @@map("member_diets")
-}
-
-model MemberProgress {
-  id           String   @id @default(uuid()) @db.Uuid
-  gymId        String   @map("gym_id") @db.Uuid
-  memberId     String   @map("member_id") @db.Uuid
-  recordedOn   DateTime @map("recorded_on") @db.Date
-  weightGrams  Int      @map("weight_grams")
-  note         String?  @db.Text
-  member       Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
-
-  @@unique([memberId, recordedOn])
-  @@map("member_progress")
-}
-
-model TrainerFeedback {
-  id        String       @id @default(uuid()) @db.Uuid
-  gymId     String       @map("gym_id") @db.Uuid
-  memberId  String       @map("member_id") @db.Uuid
-  staffId   String?      @map("staff_id") @db.Uuid
-  authorName String      @map("author_name") @db.Text
-  body      String       @db.Text
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  member    Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  staff     StaffMember? @relation(fields: [staffId], references: [id], onDelete: Restrict)
-
-  @@index([memberId, createdAt])
-  @@map("trainer_feedback")
 }
 
 model Lead {
@@ -1182,66 +1039,6 @@ model LeadEvent {
   @@map("lead_events")
 }
 
-model FitnessClass {
-  id          String         @id @default(uuid()) @db.Uuid
-  gymId       String         @map("gym_id") @db.Uuid
-  name        String         @db.Text
-  description String?        @db.Text
-  capacity    Int
-  trainerId   String?        @map("trainer_id") @db.Uuid
-  active      Boolean        @default(true)
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym         Gym            @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  trainer     StaffMember?   @relation(fields: [trainerId], references: [id], onDelete: Restrict)
-  slots       ClassSlot[]
-  sessions    ClassSession[]
-
-  @@index([gymId])
-  @@map("fitness_classes")
-}
-
-model ClassSlot {
-  id        String       @id @default(uuid()) @db.Uuid
-  gymId     String       @map("gym_id") @db.Uuid
-  classId   String       @map("class_id") @db.Uuid
-  weekday   Int
-  starts    String       @db.Text
-  ends      String       @db.Text
-  fitnessClass FitnessClass @relation(fields: [classId], references: [id], onDelete: Restrict)
-
-  @@unique([classId, weekday, starts])
-  @@map("class_slots")
-}
-
-model ClassSession {
-  id        String         @id @default(uuid()) @db.Uuid
-  gymId     String         @map("gym_id") @db.Uuid
-  classId   String         @map("class_id") @db.Uuid
-  sessionOn DateTime       @map("session_on") @db.Date
-  starts    String         @db.Text
-  ends      String         @db.Text
-  fitnessClass FitnessClass @relation(fields: [classId], references: [id], onDelete: Restrict)
-  bookings  ClassBooking[]
-
-  @@unique([classId, sessionOn, starts])
-  @@index([gymId, sessionOn])
-  @@map("class_sessions")
-}
-
-model ClassBooking {
-  id        String       @id @default(uuid()) @db.Uuid
-  gymId     String       @map("gym_id") @db.Uuid
-  sessionId String       @map("session_id") @db.Uuid
-  memberId  String       @map("member_id") @db.Uuid
-  status    String       @db.Text
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  session   ClassSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
-  member    Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
-
-  @@index([sessionId, status])
-  @@map("class_bookings")
-}
-
 model GymWebsiteContent {
   gymId             String   @id @map("gym_id") @db.Uuid
   headline          String?  @db.Text
@@ -1288,79 +1085,6 @@ model WebsiteTestimonial {
 
   @@index([gymId, sortOrder])
   @@map("website_testimonials")
-}
-
-model MemberApp {
-  gymId            String  @id @map("gym_id") @db.Uuid
-  appName          String? @map("app_name") @db.Text
-  primaryColor     String? @map("primary_color") @db.Text
-  accentColor      String? @map("accent_color") @db.Text
-  workouts         Boolean @default(true)
-  diet             Boolean @default(true)
-  membership       Boolean @default(true)
-  attendance       Boolean @default(true)
-  announcements    Boolean @default(true)
-  communication    Boolean @default(true)
-  showInstructions Boolean @default(true) @map("show_instructions")
-  showMedia        Boolean @default(true) @map("show_media")
-  showPortions     Boolean @default(true) @map("show_portions")
-  showPrice        Boolean @default(false) @map("show_price")
-  showBenefits     Boolean @default(true) @map("show_benefits")
-  showExpiry       Boolean @default(true) @map("show_expiry")
-  qrEnabled        Boolean @default(true) @map("qr_enabled")
-  welcomeTitle     String? @map("welcome_title") @db.Text
-  welcomeBody      String? @map("welcome_body") @db.Text
-  supportNote      String? @map("support_note") @db.Text
-  gym              Gym     @relation(fields: [gymId], references: [id], onDelete: Restrict)
-
-  @@map("member_apps")
-}
-
-model MemberAppAccess {
-  memberId   String  @id @map("member_id") @db.Uuid
-  gymId      String  @map("gym_id") @db.Uuid
-  appEnabled Boolean @default(true) @map("app_enabled")
-  member     Member  @relation(fields: [memberId], references: [id], onDelete: Restrict)
-
-  @@map("member_app_access")
-}
-
-model AppAnnouncement {
-  id        String   @id @default(uuid()) @db.Uuid
-  gymId     String   @map("gym_id") @db.Uuid
-  title     String   @db.Text
-  body      String   @db.Text
-  published Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
-
-  @@index([gymId, createdAt])
-  @@map("app_announcements")
-}
-
-model AppNotification {
-  id        String   @id @default(uuid()) @db.Uuid
-  gymId     String   @map("gym_id") @db.Uuid
-  title     String   @db.Text
-  body      String   @db.Text
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
-
-  @@index([gymId, createdAt])
-  @@map("app_notifications")
-}
-
-model AppMessage {
-  id        String   @id @default(uuid()) @db.Uuid
-  gymId     String   @map("gym_id") @db.Uuid
-  memberId  String   @map("member_id") @db.Uuid
-  body      String   @db.Text
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
-
-  @@index([gymId, createdAt])
-  @@map("app_messages")
 }
 
 model MarketingSettings {
@@ -1523,115 +1247,6 @@ model RewardGrant {
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
 
   @@map("reward_grants")
-}
-
-model Equipment {
-  id          String                @id @default(uuid()) @db.Uuid
-  gymId       String                @map("gym_id") @db.Uuid
-  name        String                @db.Text
-  category    String                @db.Text
-  status      String                @default("available") @db.Text
-  location    String?               @db.Text
-  serial      String?               @db.Text
-  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym         Gym                   @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  schedules   MaintenanceSchedule[]
-  repairs     EquipmentRepair[]
-
-  @@index([gymId, category])
-  @@map("equipment")
-}
-
-model MaintenanceSchedule {
-  id        String    @id @default(uuid()) @db.Uuid
-  gymId     String    @map("gym_id") @db.Uuid
-  equipmentId String  @map("equipment_id") @db.Uuid
-  name      String    @db.Text
-  everyDays Int       @map("every_days")
-  nextDue   DateTime  @map("next_due") @db.Date
-  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
-
-  @@index([equipmentId, nextDue])
-  @@map("maintenance_schedules")
-}
-
-model EquipmentRepair {
-  id          String    @id @default(uuid()) @db.Uuid
-  gymId       String    @map("gym_id") @db.Uuid
-  equipmentId String    @map("equipment_id") @db.Uuid
-  repairedOn  DateTime  @map("repaired_on") @db.Date
-  note        String    @db.Text
-  costPaise   Int?      @map("cost_paise")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
-
-  @@index([equipmentId, repairedOn])
-  @@map("equipment_repairs")
-}
-
-model Supplier {
-  id        String          @id @default(uuid()) @db.Uuid
-  gymId     String          @map("gym_id") @db.Uuid
-  name      String          @db.Text
-  phone     String?         @db.Text
-  email     String?         @db.Text
-  gym       Gym             @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  items     InventoryItem[]
-  purchases Purchase[]
-
-  @@index([gymId])
-  @@map("suppliers")
-}
-
-model InventoryItem {
-  id          String          @id @default(uuid()) @db.Uuid
-  gymId       String          @map("gym_id") @db.Uuid
-  supplierId  String?         @map("supplier_id") @db.Uuid
-  name        String          @db.Text
-  sku         String?         @db.Text
-  unit        String          @default("pcs") @db.Text
-  onHand      Int             @default(0) @map("on_hand")
-  reorderAt   Int             @default(0) @map("reorder_at")
-  gym         Gym             @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  supplier    Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  movements   StockMovement[]
-  purchases   Purchase[]
-
-  @@unique([gymId, sku])
-  @@index([gymId])
-  @@map("inventory_items")
-}
-
-model StockMovement {
-  id        String        @id @default(uuid()) @db.Uuid
-  gymId     String        @map("gym_id") @db.Uuid
-  itemId    String        @map("item_id") @db.Uuid
-  kind      String        @db.Text
-  delta     Int
-  note      String        @db.Text
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  item      InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
-
-  @@index([itemId, createdAt])
-  @@map("stock_movements")
-}
-
-model Purchase {
-  id           String        @id @default(uuid()) @db.Uuid
-  gymId        String        @map("gym_id") @db.Uuid
-  supplierId   String        @map("supplier_id") @db.Uuid
-  itemId       String        @map("item_id") @db.Uuid
-  quantity     Int
-  amountPaise  Int           @map("amount_paise")
-  purchasedOn  DateTime      @map("purchased_on") @db.Date
-  note         String?       @db.Text
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  supplier     Supplier      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  item         InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
-
-  @@index([gymId, purchasedOn])
-  @@map("purchases")
 }
 
 model MemberIssue {

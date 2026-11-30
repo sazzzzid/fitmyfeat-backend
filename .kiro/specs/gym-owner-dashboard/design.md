@@ -16,4 +16,4 @@ Renewals count `membership_payments` whose action is `renew`. `thisMonth` uses t
 
 ## Empty sections
 
-Leads are stored enquiries. Open enquiries are stages other than `converted` and `lost`. `conversions` counts leads in stage `converted`. Upcoming classes are labels from active weekly slots over the next seven days, as defined in `.kiro/specs/class-sessions/`. Attendance counts come from stored visits, as defined in `.kiro/specs/attendance-management/`. Trainers are staff whose title is `trainer`. Notifications are the two derived counts. Recent activities are the newest 20 items from the gym audit log, member creation, and payment actions, without payment amounts.
+Leads are stored enquiries. Open enquiries are stages other than `converted` and `lost`. `conversions` counts leads in stage `converted`. The overview has no `classes` key. Attendance counts come from stored visits, as defined in `.kiro/specs/attendance-management/`. Trainers are staff whose title is `trainer`. Notifications are the two derived counts. Recent activities are the newest 20 items from the gym audit log, member creation, and payment actions, without payment amounts.

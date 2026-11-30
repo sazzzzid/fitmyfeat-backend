@@ -21,7 +21,7 @@ export class ReportsService {
     if (gym.status !== 'active') throw new ConflictException(GYM_NOT_ACTIVE);
     const now = new Date();
     const month = monthRange(utcDay(now).slice(0, 7));
-    const [members, payments, visits, leads, trainers, sessions, branches, audits] = await Promise.all([
+    const [members, payments, visits, leads, trainers, branches, audits] = await Promise.all([
       this.prisma.member.findMany({ where: { gymId: gym.id }, include: { membership: true } }),
       this.prisma.membershipPayment.findMany({ where: { gymId: gym.id }, select: { action: true, paidOn: true } }),
       this.prisma.attendanceVisit.findMany({
@@ -36,10 +36,6 @@ export class ReportsService {
           attendance: { where: { workDay: { gte: month.start, lt: month.end }, status: 'present' }, select: { id: true } },
         },
         orderBy: { fullName: 'asc' },
-      }),
-      this.prisma.classSession.findMany({
-        where: { gymId: gym.id, sessionOn: { gte: month.start, lt: month.end } },
-        include: { bookings: { select: { status: true } } },
       }),
       this.prisma.gymBranch.findMany({ where: { gymId: gym.id }, orderBy: { name: 'asc' } }),
       this.prisma.auditLog.findMany({
@@ -67,7 +63,6 @@ export class ReportsService {
       })),
       now,
     );
-    const openBookings = sessions.flatMap((session) => session.bookings).filter((booking) => booking.status !== 'cancelled');
     return {
       generatedAt: now.toISOString(),
       members: {
@@ -88,12 +83,6 @@ export class ReportsService {
           assignedMembers: trainer.trainees.length,
           presentDays: trainer.attendance.length,
         })),
-      },
-      classes: {
-        recorded: true,
-        sessionCount: sessions.length,
-        bookingCount: openBookings.length,
-        attendedCount: openBookings.filter((booking) => booking.status === 'attended').length,
       },
       retention: retention(members.length, summary.leftMembers),
       branches: branchReport(branches, members, now),

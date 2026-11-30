@@ -12,14 +12,10 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { GymOverviewModule } from './modules/gym-overview/gym-overview.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
-import { WorkoutModule } from './modules/workouts/workout.module.js';
 import { LeadsModule } from './modules/leads/leads.module.js';
-import { ClassesModule } from './modules/classes/classes.module.js';
 import { GymWebsiteModule } from './modules/gym-website/gym-website.module.js';
-import { MemberAppModule } from './modules/member-app/member-app.module.js';
 import { MarketingModule } from './modules/marketing/marketing.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
-import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { MemberSupportModule } from './modules/member-support/member-support.module.js';
 import { GymsModule } from './modules/gyms/gyms.module.js';
 import { OnboardingModule } from './modules/onboarding/onboarding.module.js';
@@ -58,14 +54,10 @@ import { WebsitesModule } from './modules/websites/websites.module.js';
     GymsModule,
     GymOverviewModule,
     AttendanceModule,
-    WorkoutModule,
     LeadsModule,
-    ClassesModule,
     GymWebsiteModule,
-    MemberAppModule,
     MarketingModule,
     ReportsModule,
-    InventoryModule,
     MemberSupportModule,
     OrganizationsModule,
     OperationsModule,
