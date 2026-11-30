@@ -34,6 +34,24 @@ export class OutstandingQueryDto extends PageQueryDto {
   q?: string;
 }
 
+export class TransactionsQueryDto extends OptionalDayRangeDto {
+  @IsOptional()
+  @IsString({ message: FINANCE_FILTER_INVALID })
+  kind?: string;
+
+  @IsOptional()
+  @IsString({ message: FINANCE_FILTER_INVALID })
+  method?: string;
+
+  @IsOptional()
+  @IsString({ message: FINANCE_FILTER_INVALID })
+  sort?: string;
+
+  @IsOptional()
+  @IsString({ message: QUERY_INVALID })
+  q?: string;
+}
+
 export class SettlementDto {
   @IsOptional()
   @IsString({ message: SETTLEMENT_MONTH_INVALID })

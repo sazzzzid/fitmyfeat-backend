@@ -2,7 +2,13 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
-import { ExpenseDto, FinanceRangeDto, OptionalDayRangeDto, OutstandingQueryDto } from './dto/index.js';
+import {
+  ExpenseDto,
+  FinanceRangeDto,
+  OptionalDayRangeDto,
+  OutstandingQueryDto,
+  TransactionsQueryDto,
+} from './dto/index.js';
 import { FinanceService } from './finance.service.js';
 
 @Controller('gym-finance')
@@ -19,6 +25,12 @@ export class GymFinanceController {
   @RequirePermission('manage_gym_finance')
   expenses(@CurrentUser() user: AuthenticatedUser, @Query() query: OptionalDayRangeDto) {
     return this.finance.listExpenses(user.id, query);
+  }
+
+  @Get('transactions')
+  @RequirePermission('manage_gym_finance')
+  transactions(@CurrentUser() user: AuthenticatedUser, @Query() query: TransactionsQueryDto) {
+    return this.finance.transactions(user.id, query);
   }
 
   @Post('expenses')

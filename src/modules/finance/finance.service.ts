@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import {
@@ -26,6 +26,14 @@ import {
   type ChargeStatusName,
 } from './finance-values.js';
 import { reportedStatus } from '../members/membership-state.js';
+import {
+  decodeTransactionCursor,
+  encodeTransactionCursor,
+  parseTransactionFilters,
+  type TransactionFilters,
+  type TransactionKey,
+  type TransactionKind,
+} from './transaction-query.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -320,6 +328,34 @@ export class FinanceService {
     );
   }
 
+  async transactions(
+    ownerId: string,
+    query: {
+      kind?: string;
+      method?: string;
+      q?: string;
+      sort?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      cursor?: string;
+    } = {},
+  ) {
+    const gymId = await this.requireActiveGym(ownerId);
+    const filters = parseTransactionFilters(query);
+    const after =
+      query.cursor === undefined ? undefined : decodeTransactionCursor(query.cursor, filters);
+    const statement = transactionsStatement(gymId, filters, after, query.limit);
+    const rows = statement ? await this.prisma.$queryRaw<TransactionRow[]>(statement) : [];
+    const hasMore = query.limit !== undefined && rows.length > query.limit;
+    const page = hasMore ? rows.slice(0, query.limit) : rows;
+    const last = page.at(-1);
+    return {
+      transactions: page.map(toTransaction),
+      nextCursor: hasMore && last ? encodeTransactionCursor(filters, keyOf(last)) : null,
+    };
+  }
+
   async createExpense(ownerId: string, body: object) {
     const input = parseExpense(body);
     const gymId = await this.requireActiveGym(ownerId);
@@ -528,6 +564,124 @@ function inRange(
 
 function dayString(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+interface TransactionRow {
+  kind: TransactionKind;
+  id: string;
+  paid_on: Date | string;
+  created_at: Date;
+  amount_paise: number;
+  method: 'cash' | 'upi' | 'card' | null;
+  member_id: string | null;
+  member_name: string | null;
+  product_name: string | null;
+  action: 'assign' | 'renew' | 'switch' | null;
+  list_price_paise: number | null;
+  category: string | null;
+  notes: string | null;
+}
+
+function transactionsStatement(
+  gymId: string,
+  filters: TransactionFilters,
+  after: TransactionKey | undefined,
+  limit: number | undefined,
+): Prisma.Sql | undefined {
+  const range = filters.range;
+  const needle = filters.needle;
+  const branches: Prisma.Sql[] = [];
+  if (filters.kind !== 'expense') {
+    branches.push(Prisma.sql`
+      SELECT 'income'::text AS kind, p.id, p.paid_on, p.created_at,
+        p.amount_received_paise AS amount_paise, p.method::text AS method,
+        p.member_id, m.full_name AS member_name, ms.product_name,
+        p.action::text AS action, p.list_price_paise,
+        NULL::text AS category, NULL::text AS notes
+      FROM membership_payments p
+      JOIN members m ON m.id = p.member_id
+      JOIN memberships ms ON ms.id = p.membership_id
+      WHERE p.gym_id = ${gymId}::uuid
+      ${range ? Prisma.sql`AND p.paid_on BETWEEN ${range.from}::date AND ${range.to}::date` : Prisma.empty}
+      ${filters.method ? Prisma.sql`AND p.method::text = ${filters.method}` : Prisma.empty}
+      ${needle
+        ? Prisma.sql`AND (strpos(lower(m.full_name), ${needle}) > 0 OR strpos(lower(ms.product_name), ${needle}) > 0)`
+        : Prisma.empty}`);
+  }
+  if (filters.kind !== 'income' && filters.method === undefined) {
+    branches.push(Prisma.sql`
+      SELECT 'expense'::text AS kind, e.id, e.paid_on, e.created_at,
+        e.amount_paise, NULL::text AS method,
+        NULL::uuid AS member_id, NULL::text AS member_name, NULL::text AS product_name,
+        NULL::text AS action, NULL::int AS list_price_paise,
+        e.category, e.notes
+      FROM expenses e
+      WHERE e.gym_id = ${gymId}::uuid
+      ${range ? Prisma.sql`AND e.paid_on BETWEEN ${range.from}::date AND ${range.to}::date` : Prisma.empty}
+      ${needle
+        ? Prisma.sql`AND (strpos(lower(e.category), ${needle}) > 0 OR strpos(lower(coalesce(e.notes, '')), ${needle}) > 0)`
+        : Prisma.empty}`);
+  }
+  if (branches.length === 0) {
+    return undefined;
+  }
+  return Prisma.sql`
+    SELECT * FROM (${Prisma.join(branches, ' UNION ALL ')}) t
+    ${after ? Prisma.sql`WHERE ${afterKey(filters, after)}` : Prisma.empty}
+    ORDER BY ${orderBy(filters)}
+    ${limit !== undefined ? Prisma.sql`LIMIT ${limit + 1}` : Prisma.empty}`;
+}
+
+function orderBy(filters: TransactionFilters): Prisma.Sql {
+  if (filters.sort === 'oldest') {
+    return Prisma.sql`t.paid_on ASC, t.created_at ASC, t.id ASC, t.kind ASC`;
+  }
+  const newest = Prisma.sql`t.paid_on DESC, t.created_at DESC, t.id DESC, t.kind DESC`;
+  return filters.sort === 'amount' ? Prisma.sql`t.amount_paise DESC, ${newest}` : newest;
+}
+
+function afterKey(filters: TransactionFilters, key: TransactionKey): Prisma.Sql {
+  // Bind createdAt as a Date so it is serialized the way Prisma wrote the column; an ISO string with a zone is not.
+  const position = Prisma.sql`${key.paidOn}::date, ${new Date(key.createdAt)}::timestamptz, ${key.id}::uuid, ${key.kind}::text`;
+  if (filters.sort === 'oldest') {
+    return Prisma.sql`(t.paid_on, t.created_at, t.id, t.kind) > (${position})`;
+  }
+  if (filters.sort === 'amount') {
+    return Prisma.sql`(t.amount_paise, t.paid_on, t.created_at, t.id, t.kind) < (${key.amountPaise}::int, ${position})`;
+  }
+  return Prisma.sql`(t.paid_on, t.created_at, t.id, t.kind) < (${position})`;
+}
+
+function transactionDay(value: Date | string): string {
+  return typeof value === 'string' ? value.slice(0, 10) : dayString(value);
+}
+
+function keyOf(row: TransactionRow): TransactionKey {
+  return {
+    paidOn: transactionDay(row.paid_on),
+    createdAt: row.created_at.toISOString(),
+    id: row.id,
+    kind: row.kind,
+    amountPaise: row.amount_paise,
+  };
+}
+
+function toTransaction(row: TransactionRow) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    paidOn: transactionDay(row.paid_on),
+    createdAt: row.created_at.toISOString(),
+    amountPaise: row.amount_paise,
+    method: row.method,
+    memberId: row.member_id,
+    memberName: row.member_name,
+    productName: row.product_name,
+    action: row.action,
+    listPricePaise: row.list_price_paise,
+    category: row.category,
+    notes: row.notes,
+  };
 }
 
 function membershipDetail(
