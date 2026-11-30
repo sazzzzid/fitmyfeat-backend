@@ -9,6 +9,13 @@ import type { StaffService } from '../staff/staff.service.js';
 import type { SubscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { MembersService } from './members.service.js';
 
+vi.mock('./member-image.js', () => ({
+  MEMBER_IMAGE_INVALID: 'Member image must be an image',
+  memberExtension: (file: { size?: number } | undefined) => (file && file.size > 0 ? '.png' : undefined),
+  writeMemberImage: async (id: string) => `/uploads/member-images/${id}.png`,
+  removeMemberImage: async () => undefined,
+}));
+
 const NOW = new Date('2026-11-22T10:00:00.000Z');
 const DAY = 86_400_000;
 const GYM = '11111111-1111-4111-8111-111111111111';
@@ -46,6 +53,11 @@ function createHarness(store: Store) {
         contact: data.contact ?? '',
         notes: data.notes ?? null,
         leftAt: null,
+        accountStatus: data.accountStatus ?? 'active',
+        tags: data.tags ?? [],
+        branchId: data.branchId ?? null,
+        attendanceCode: data.attendanceCode ?? null,
+        imageValue: data.imageValue ?? null,
         createdAt: new Date(),
       };
       store.members.push(row);
@@ -128,6 +140,9 @@ function createHarness(store: Store) {
         name: data.name ?? '',
         pricePaise: data.pricePaise ?? 0,
         durationDays: data.durationDays ?? 1,
+        planInterval: data.planInterval ?? null,
+        benefits: data.benefits ?? [],
+        rules: data.rules ?? null,
         isActive: data.isActive ?? true,
         createdAt: new Date(),
       };
@@ -256,6 +271,7 @@ describe('MembersService', () => {
   });
 
   const body = { fullName: 'Asha Rao', contact: '555-0100' };
+  const image = { buffer: Buffer.alloc(1), mimetype: 'image/png', size: 1 };
   const payment = {
     amountReceivedPaise: 100,
     paidOn: '2026-11-22',
@@ -265,20 +281,20 @@ describe('MembersService', () => {
 
   it('rejects a gym that is not active and a reached limit', async () => {
     const pending = store({ gymStatus: 'pending' });
-    await expect(createHarness(pending).createMember('owner', body)).rejects.toThrow(
+    await expect(createHarness(pending).createMember('owner', body, image)).rejects.toThrow(
       new ConflictException('Member management requires an active gym'),
     );
     expect(pending.members).toHaveLength(0);
 
     const blocked = store({ maxMembers: 0 });
-    await expect(createHarness(blocked).createMember('owner', body)).rejects.toThrow(
+    await expect(createHarness(blocked).createMember('owner', body, image)).rejects.toThrow(
       'Member limit reached',
     );
 
     const full = store({ maxMembers: 1 });
     const service = createHarness(full);
-    await service.createMember('owner', body);
-    await expect(service.createMember('owner', { ...body, fullName: 'Bea', contact: '555-0199' })).rejects.toThrow(
+    await service.createMember('owner', body, image);
+    await expect(service.createMember('owner', { ...body, fullName: 'Bea', contact: '555-0199' }, image)).rejects.toThrow(
       'Member limit reached',
     );
     expect(full.members).toHaveLength(1);
@@ -287,7 +303,7 @@ describe('MembersService', () => {
   it('allows unlimited creates and updates a member above a later limit', async () => {
     const open = store({ maxMembers: null });
     const service = createHarness(open);
-    const created = await service.createMember('owner', body);
+    const created = await service.createMember('owner', body, image);
     expect(created.membership).toBeNull();
     open.maxMembers = 0;
     const updated = await service.updateMember('owner', created.id, { contact: '555-0199' });
@@ -304,6 +320,10 @@ describe('MembersService', () => {
       contact: '1',
       notes: null,
       leftAt: null,
+      accountStatus: 'active',
+      tags: [],
+      branchId: null,
+      attendanceCode: null,
       createdAt: NOW,
     });
     await expect(createHarness(data).updateMember('owner', OTHER, { fullName: 'Nope' })).rejects.toThrow(
@@ -315,7 +335,7 @@ describe('MembersService', () => {
   it('assigns once, renews an in-effect and an expired membership, and rejects a frozen renew', async () => {
     const data = store();
     const service = createHarness(data);
-    const member = await service.createMember('owner', body);
+    const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Monthly',
       pricePaise: 100,
@@ -362,7 +382,7 @@ describe('MembersService', () => {
   it('freezes only an in-effect membership and unfreezes by the elapsed time', async () => {
     const data = store();
     const service = createHarness(data);
-    const member = await service.createMember('owner', body);
+    const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Weekly',
       pricePaise: 50,
@@ -397,7 +417,7 @@ describe('MembersService', () => {
   it('rejects an inactive product on assign and keeps the snapshot after a product edit', async () => {
     const data = store();
     const service = createHarness(data);
-    const member = await service.createMember('owner', body);
+    const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Monthly',
       pricePaise: 100,
@@ -420,7 +440,7 @@ describe('MembersService', () => {
   it('switches the product, frees a seat when a member leaves, and warns on a repeated contact', async () => {
     const data = store({ maxMembers: 1 });
     const service = createHarness(data);
-    const member = await service.createMember('owner', body);
+    const member = await service.createMember('owner', body, image);
     const monthly = await service.createProduct('owner', {
       name: 'Monthly',
       pricePaise: 100,
@@ -447,21 +467,21 @@ describe('MembersService', () => {
     await service.leave('owner', member.id);
     expect((await service.listMembers('owner')).members).toHaveLength(0);
     expect((await service.listMembers('owner', 'left')).members).toHaveLength(1);
-    const next = await service.createMember('owner', { fullName: 'Bea', contact: '556' });
+    const next = await service.createMember('owner', { fullName: 'Bea', contact: '556' }, image);
     expect(next.fullName).toBe('Bea');
     data.maxMembers = 5;
     await expect(service.assign('owner', member.id, sale(quarter.id))).rejects.toThrow(
       'Member has left',
     );
 
-    await expect(service.createMember('owner', { fullName: 'Copy', contact: '556' })).rejects.toThrow(
+    await expect(service.createMember('owner', { fullName: 'Copy', contact: '556' }, image)).rejects.toThrow(
       'Contact is already used by Bea',
     );
     const allowed = await service.createMember('owner', {
       fullName: 'Child',
       contact: '556',
       allowDuplicateContact: true,
-    });
+    }, image);
     expect(allowed.contact).toBe('556');
   });
 });

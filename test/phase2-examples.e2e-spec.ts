@@ -86,9 +86,17 @@ describe('phase 2 acceptance examples', () => {
         currency: 'INR',
         trialDays: 0,
         featureFlags: [],
+        features: {
+          customDomain: false,
+          memberApp: false,
+          crm: false,
+          analytics: false,
+        },
         maxMembers: 0,
         maxStaff: 0,
         maxBranches: 0,
+        maxStorageBytes: null,
+        billingInterval: 'monthly',
         isActive: false,
       })),
     );

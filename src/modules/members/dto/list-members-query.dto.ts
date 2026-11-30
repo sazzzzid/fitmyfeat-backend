@@ -1,4 +1,5 @@
 import { IsIn, IsOptional, IsString } from 'class-validator';
+import { ACCOUNT_STATUSES } from '../member-record-rules.js';
 import { PageQueryDto } from '../../../common/dto/page-query.dto.js';
 import { QUERY_INVALID } from '../../../common/validation/list-query.js';
 import {
@@ -15,4 +16,12 @@ export class ListMembersQueryDto extends PageQueryDto {
   @IsOptional()
   @IsString({ message: QUERY_INVALID })
   q?: string;
+
+  @IsOptional()
+  @IsIn(ACCOUNT_STATUSES, { message: MEMBER_FILTER_INVALID })
+  accountStatus?: (typeof ACCOUNT_STATUSES)[number];
+
+  @IsOptional()
+  @IsString({ message: QUERY_INVALID })
+  tag?: string;
 }

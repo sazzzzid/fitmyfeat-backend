@@ -5,6 +5,7 @@ import {
   activeGymOwner,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   signIn,
   type GymPlatform,
@@ -44,16 +45,8 @@ describe('staff route access', () => {
           await allow(platform, plan.id, other.gymId);
           const auth = { Authorization: `Bearer ${owner.token}` };
           const otherAuth = { Authorization: `Bearer ${other.token}` };
-          const member = await request(server)
-            .post('/members')
-            .set(auth)
-            .send({ fullName: 'Asha Rao', contact: `c-${counter}` })
-            .expect(201);
-          const foreign = await request(server)
-            .post('/members')
-            .set(otherAuth)
-            .send({ fullName: 'Other Person', contact: `o-${counter}` })
-            .expect(201);
+          const member = await postMember(server, owner.token, { fullName: 'Asha Rao', contact: `c-${counter}` }).expect(201);
+          const foreign = await postMember(server, other.token, { fullName: 'Other Person', contact: `o-${counter}` }).expect(201);
           const created = await request(server)
             .post('/staff')
             .set(auth)
@@ -83,10 +76,7 @@ describe('staff route access', () => {
             expect(listed.status).toBe(403);
           }
 
-          const added = await request(server)
-            .post('/members')
-            .set(staffAuth)
-            .send({ fullName: 'New Person', contact: `n-${counter}` });
+          const added = await postMember(server, token, { fullName: 'New Person', contact: `n-${counter}` });
           expect(added.status).toBe(create ? 201 : 403);
 
           const edited = await request(server)

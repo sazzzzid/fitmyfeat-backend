@@ -11,8 +11,20 @@ enum GymStatus {
   setup_in_progress
   pending
   active
+  inactive
+  suspended
+  archived
 
   @@map("gym_status")
+}
+
+enum LoginResult {
+  success
+  invalid_credentials
+  disabled
+  locked
+
+  @@map("login_result")
 }
 
 enum SubscriptionStatus {
@@ -20,8 +32,17 @@ enum SubscriptionStatus {
   pending_payment
   active
   failed
+  suspended
 
   @@map("subscription_status")
+}
+
+enum BillingInterval {
+  monthly
+  quarterly
+  yearly
+
+  @@map("billing_interval")
 }
 
 model UserAccount {
@@ -32,6 +53,9 @@ model UserAccount {
   passwordResetTokenHash String?   @unique @map("password_reset_token_hash") @db.Text
   passwordResetExpiresAt DateTime? @map("password_reset_expires_at") @db.Timestamptz(3)
   passwordChangedAt      DateTime? @map("password_changed_at") @db.Timestamptz(3)
+  disabledAt             DateTime? @map("disabled_at") @db.Timestamptz(3)
+  lockedAt               DateTime? @map("locked_at") @db.Timestamptz(3)
+  verifiedAt             DateTime? @map("verified_at") @db.Timestamptz(3)
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   roleId       String        @map("role_id") @db.Uuid
   role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
@@ -40,25 +64,338 @@ model UserAccount {
   staffMember  StaffMember?
   auditLogs    AuditLog[]
   settlements  Settlement[]
+  sessions     UserSession[]
+  logins       UserLogin[]
+  clientLogs   PlatformClientLog[]
+  jobRuns      PlatformJobRun[]
+  backups      PlatformBackup[]
+  restores     PlatformRestore[]
+  deployments  PlatformDeployment[]
+  incidents    PlatformIncident[]
+  openedTickets SupportTicket[] @relation("TicketOpener")
+  assignedTickets SupportTicket[] @relation("TicketAssignee")
+  ticketNotes SupportTicketNote[]
+  onboardingSteps SupportOnboarding[]
+  announcements PlatformAnnouncement[]
+  notices PlatformNotice[]
+  releaseNotes ReleaseNote[]
+  articles KnowledgeArticle[]
+  recordedFeedback CustomerFeedback[]
+  dataAccess PlatformDataAccess[]
 
   @@map("user_accounts")
 }
 
+model UserSession {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime?   @map("revoked_at") @db.Timestamptz(3)
+  user      UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model PlatformSetting {
+  id                   String   @id @db.Text
+  platformName         String   @default("FitMyFeat") @map("platform_name") @db.Text
+  supportEmail         String?  @map("support_email") @db.Text
+  webUrl               String?  @map("web_url") @db.Text
+  appUrl               String?  @map("app_url") @db.Text
+  environmentLabel     String   @default("production") @map("environment_label") @db.Text
+  allowRegistration    Boolean  @default(true) @map("allow_registration")
+  sessionMinutes       Int      @default(60) @map("session_minutes")
+  otpEnabled           Boolean  @default(false) @map("otp_enabled")
+  otpLength            Int      @default(6) @map("otp_length")
+  otpTtlMinutes        Int      @default(10) @map("otp_ttl_minutes")
+  emailEnabled         Boolean  @default(false) @map("email_enabled")
+  emailProvider        String   @default("none") @map("email_provider") @db.Text
+  emailFrom            String?  @map("email_from") @db.Text
+  smsEnabled           Boolean  @default(false) @map("sms_enabled")
+  smsProvider          String   @default("none") @map("sms_provider") @db.Text
+  smsSenderId          String?  @map("sms_sender_id") @db.Text
+  notifyByEmail        Boolean  @default(true) @map("notify_by_email")
+  notifyBySms          Boolean  @default(false) @map("notify_by_sms")
+  maxUploadBytes       Int      @default(2097152) @map("max_upload_bytes")
+  apiVersion           String   @default("v1") @map("api_version") @db.Text
+  rateLimitPerMinute   Int      @default(0) @map("rate_limit_per_minute")
+  maintenance          Boolean  @default(false)
+  maintenanceMessage   String   @default("Platform is under maintenance") @map("maintenance_message") @db.Text
+  locale               String   @default("en") @db.Text
+  timeZone             String   @default("Asia/Kolkata") @map("time_zone") @db.Text
+  brandName            String   @default("FitMyFeat") @map("brand_name") @db.Text
+  primaryColor         String   @default("#111827") @map("primary_color") @db.Text
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("platform_settings")
+}
+
+model PlatformClientLog {
+  id          String      @id @default(uuid()) @db.Uuid
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  level       String      @db.Text
+  message     String      @db.Text
+  path        String?     @db.Text
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("platform_client_logs")
+}
+
+model PlatformJobRun {
+  id          String      @id @default(uuid()) @db.Uuid
+  code        String      @db.Text
+  status      String      @db.Text
+  startedAt   DateTime    @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime    @map("finished_at") @db.Timestamptz(3)
+  actorUserId String?     @map("actor_user_id") @db.Uuid
+  actor       UserAccount? @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([code, finishedAt])
+  @@map("platform_job_runs")
+}
+
+model PlatformBackup {
+  id          String            @id @default(uuid()) @db.Uuid
+  label       String            @db.Text
+  status      String            @db.Text
+  note        String?           @db.Text
+  actorUserId String            @map("actor_user_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount       @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  restores    PlatformRestore[]
+
+  @@index([createdAt])
+  @@map("platform_backups")
+}
+
+model PlatformRestore {
+  id          String         @id @default(uuid()) @db.Uuid
+  backupId    String         @map("backup_id") @db.Uuid
+  status      String         @db.Text
+  note        String?        @db.Text
+  actorUserId String         @map("actor_user_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  backup      PlatformBackup @relation(fields: [backupId], references: [id], onDelete: Restrict)
+  actor       UserAccount    @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("platform_restores")
+}
+
+model PlatformDeployment {
+  id                 String      @id @default(uuid()) @db.Uuid
+  environmentLabel   String      @map("environment_label") @db.Text
+  version            String      @db.Text
+  note               String?     @db.Text
+  actorUserId        String      @map("actor_user_id") @db.Uuid
+  deployedAt         DateTime    @default(now()) @map("deployed_at") @db.Timestamptz(3)
+  actor              UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([deployedAt])
+  @@map("platform_deployments")
+}
+
+model PlatformIncident {
+  id          String      @id @default(uuid()) @db.Uuid
+  title       String      @db.Text
+  severity    String      @db.Text
+  status      String      @db.Text
+  summary     String      @db.Text
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  openedAt    DateTime    @default(now()) @map("opened_at") @db.Timestamptz(3)
+  resolvedAt  DateTime?   @map("resolved_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([openedAt])
+  @@map("platform_incidents")
+}
+
+model SupportTicket {
+  id             String              @id @default(uuid()) @db.Uuid
+  gymId          String              @map("gym_id") @db.Uuid
+  subject        String              @db.Text
+  body           String              @db.Text
+  priority       String              @db.Text
+  status         String              @db.Text
+  assigneeUserId String?             @map("assignee_user_id") @db.Uuid
+  openerUserId   String              @map("opener_user_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym            Gym                 @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  assignee       UserAccount?        @relation("TicketAssignee", fields: [assigneeUserId], references: [id], onDelete: Restrict)
+  opener         UserAccount         @relation("TicketOpener", fields: [openerUserId], references: [id], onDelete: Restrict)
+  notes          SupportTicketNote[]
+
+  @@index([gymId, createdAt])
+  @@index([status, createdAt])
+  @@map("support_tickets")
+}
+
+model SupportTicketNote {
+  id           String        @id @default(uuid()) @db.Uuid
+  ticketId     String        @map("ticket_id") @db.Uuid
+  authorUserId String        @map("author_user_id") @db.Uuid
+  body         String        @db.Text
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  author       UserAccount   @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_notes")
+}
+
+model SupportOnboarding {
+  id          String      @id @default(uuid()) @db.Uuid
+  gymId       String      @map("gym_id") @db.Uuid
+  step        String      @db.Text
+  status      String      @db.Text
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym         Gym         @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, step])
+  @@map("support_onboarding")
+}
+
+model PlatformAnnouncement {
+  id          String      @id @default(uuid()) @db.Uuid
+  title       String      @db.Text
+  body        String      @db.Text
+  status      String      @db.Text
+  publishedAt DateTime?   @map("published_at") @db.Timestamptz(3)
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("platform_announcements")
+}
+
+model PlatformNotice {
+  id          String      @id @default(uuid()) @db.Uuid
+  title       String      @db.Text
+  body        String      @db.Text
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("platform_notices")
+}
+
+model ReleaseNote {
+  id          String      @id @default(uuid()) @db.Uuid
+  version     String      @unique @db.Text
+  title       String      @db.Text
+  body        String      @db.Text
+  status      String      @db.Text
+  publishedAt DateTime?   @map("published_at") @db.Timestamptz(3)
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("release_notes")
+}
+
+model KnowledgeArticle {
+  id          String      @id @default(uuid()) @db.Uuid
+  code        String      @unique @db.Text
+  title       String      @db.Text
+  body        String      @db.Text
+  status      String      @db.Text
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@map("knowledge_articles")
+}
+
+model CustomerFeedback {
+  id          String      @id @default(uuid()) @db.Uuid
+  gymId       String      @map("gym_id") @db.Uuid
+  rating      Int
+  comment     String      @db.Text
+  status      String      @db.Text
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym         Gym         @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("customer_feedback")
+}
+
+model PlatformDataAccess {
+  id           String      @id @default(uuid()) @db.Uuid
+  actorUserId  String      @map("actor_user_id") @db.Uuid
+  resourceType String      @map("resource_type") @db.Text
+  resourceId   String      @map("resource_id") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor        UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("platform_data_access")
+}
+
+model UserLogin {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  result    LoginResult
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@map("user_logins")
+}
+
 model Role {
-  id          String           @id @default(uuid()) @db.Uuid
-  name        String           @unique @db.Text
-  users       UserAccount[]
-  permissions RolePermission[]
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String           @unique @db.Text
+  description    String?          @db.Text
+  rank           Int              @default(0)
+  parentRoleId   String?          @map("parent_role_id") @db.Uuid
+  platformAccess Boolean          @default(false) @map("platform_access")
+  supportAccess  Boolean          @default(false) @map("support_access")
+  privileged     Boolean          @default(false)
+  users          UserAccount[]
+  permissions    RolePermission[]
+  parent         Role?            @relation("RoleHierarchy", fields: [parentRoleId], references: [id], onDelete: Restrict)
+  children       Role[]           @relation("RoleHierarchy")
 
   @@map("roles")
 }
 
 model Permission {
-  id    String           @id @default(uuid()) @db.Uuid
-  name  String           @unique @db.Text
-  roles RolePermission[]
+  id     String                @id @default(uuid()) @db.Uuid
+  name   String                @unique @db.Text
+  roles  RolePermission[]
+  groups PermissionGroupItem[]
 
   @@map("permissions")
+}
+
+model PermissionGroup {
+  id          String                @id @default(uuid()) @db.Uuid
+  code        String                @unique @db.Text
+  name        String                @db.Text
+  permissions PermissionGroupItem[]
+
+  @@map("permission_groups")
+}
+
+model PermissionGroupItem {
+  groupId      String          @map("group_id") @db.Uuid
+  permissionId String          @map("permission_id") @db.Uuid
+  group        PermissionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  permission   Permission      @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, permissionId])
+  @@map("permission_group_items")
 }
 
 model RolePermission {
@@ -96,6 +433,8 @@ model Gym {
   mapsUrl       String?        @map("maps_url") @db.Text
   submittedAt   DateTime?      @map("submitted_at") @db.Timestamptz(3)
   activatedAt   DateTime?      @map("activated_at") @db.Timestamptz(3)
+  verifiedAt    DateTime?      @map("verified_at") @db.Timestamptz(3)
+  archivedAt    DateTime?      @map("archived_at") @db.Timestamptz(3)
   owner         UserAccount    @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   subscriptions Subscription[]
   members       Member[]
@@ -108,8 +447,86 @@ model Gym {
   expenses      Expense[]
   automations   GymAutomation[]
   messages      Message[]
+  moduleExceptions OrganizationModuleException[]
+  website          GymWebsite?
+  configuration    GymConfiguration?
+  holidays         GymHoliday[]
+  branches         GymBranch[]
+  exercises        Exercise[]
+  workoutTemplates WorkoutTemplate[]
+  dietTemplates    DietTemplate[]
+  leads            Lead[]
+  classes          FitnessClass[]
+  websiteContent   GymWebsiteContent?
+  websiteGallery   WebsiteGalleryImage[]
+  websiteTestimonials WebsiteTestimonial[]
+  memberApp        MemberApp?
+  appAnnouncements AppAnnouncement[]
+  appNotifications AppNotification[]
+  appMessages      AppMessage[]
+  marketing        MarketingSettings?
+  offers           Promotion[]
+  coupons          Coupon[]
+  referrals        Referral[]
+  campaigns        Campaign[]
+  challenges       Challenge[]
+  rewards          Reward[]
+  equipment        Equipment[]
+  suppliers        Supplier[]
+  inventoryItems   InventoryItem[]
+  purchases        Purchase[]
+  memberIssues     MemberIssue[]
+  memberFeedback   MemberFeedback[]
+  trainerMessages  TrainerMessage[]
+  gymNotices       GymNotice[]
+  tickets          SupportTicket[]
+  onboardingSteps  SupportOnboarding[]
+  feedback         CustomerFeedback[]
 
   @@map("gyms")
+}
+
+model GymConfiguration {
+  gymId        String   @id @map("gym_id") @db.Uuid
+  phone        String?  @db.Text
+  publicEmail  String?  @map("public_email") @db.Text
+  openingTime  String?  @map("opening_time") @db.Text
+  closingTime  String?  @map("closing_time") @db.Text
+  primaryColor String   @default("#111827") @map("primary_color") @db.Text
+  accentColor  String   @default("#2563eb") @map("accent_color") @db.Text
+  policies     String?  @db.Text
+  facilities   String[] @default([])
+  settings     Json     @default("{}")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym          Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@map("gym_configurations")
+}
+
+model GymHoliday {
+  id         String   @id @default(uuid()) @db.Uuid
+  gymId      String   @map("gym_id") @db.Uuid
+  name       String   @db.Text
+  holidayOn  DateTime @map("holiday_on") @db.Date
+  note       String?  @db.Text
+  gym        Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, holidayOn])
+  @@map("gym_holidays")
+}
+
+model GymBranch {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  name      String   @db.Text
+  address   String   @db.Text
+  phone     String?  @db.Text
+  isPrimary Boolean  @default(false) @map("is_primary")
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  members   Member[]
+
+  @@index([gymId])
+  @@map("gym_branches")
 }
 
 model Plan {
@@ -122,11 +539,101 @@ model Plan {
   maxMembers        Int?           @map("max_members")
   maxStaff          Int?           @map("max_staff")
   maxBranches       Int?           @map("max_branches")
+  maxStorageBytes   Int?           @map("max_storage_bytes")
+  billingInterval   BillingInterval @default(monthly) @map("billing_interval")
   isActive          Boolean        @default(true) @map("is_active")
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   subscriptions     Subscription[]
+  planModules       PlanModule[]
 
   @@map("plans")
+}
+
+enum ModuleRollout {
+  general
+  beta
+
+  @@map("module_rollout")
+}
+
+enum ModuleExceptionEffect {
+  allow
+  deny
+  beta
+
+  @@map("module_exception_effect")
+}
+
+model PlatformModule {
+  code         String         @id @db.Text
+  name         String         @db.Text
+  isActive     Boolean        @default(false) @map("is_active")
+  rollout      ModuleRollout  @default(general)
+  sortOrder    Int            @map("sort_order")
+  planModules  PlanModule[]
+  exceptions   OrganizationModuleException[]
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("platform_modules")
+}
+
+model PlanModule {
+  planId      String         @map("plan_id") @db.Uuid
+  moduleCode  String         @map("module_code") @db.Text
+  usageLimit  Int?           @map("usage_limit")
+  plan        Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module      PlatformModule @relation(fields: [moduleCode], references: [code], onDelete: Cascade)
+
+  @@id([planId, moduleCode])
+  @@map("plan_modules")
+}
+
+model OrganizationModuleException {
+  gymId         String                @map("gym_id") @db.Uuid
+  moduleCode    String                @map("module_code") @db.Text
+  effect        ModuleExceptionEffect
+  limitOverride Boolean               @default(false) @map("limit_override")
+  usageLimit    Int?                  @map("usage_limit")
+  gym           Gym                   @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  module        PlatformModule        @relation(fields: [moduleCode], references: [code], onDelete: Cascade)
+
+  @@id([gymId, moduleCode])
+  @@map("organization_module_exceptions")
+}
+
+model PlatformWebsite {
+  id           String   @id @db.Text
+  apexDomain   String?  @map("apex_domain") @db.Text
+  siteName     String   @default("FitMyFeat") @map("site_name") @db.Text
+  supportEmail String?  @map("support_email") @db.Text
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("platform_websites")
+}
+
+model WebsiteTemplate {
+  code      String       @id @db.Text
+  name      String       @db.Text
+  isActive  Boolean      @default(true) @map("is_active")
+  websites  GymWebsite[]
+
+  @@map("website_templates")
+}
+
+model GymWebsite {
+  gymId             String    @id @map("gym_id") @db.Uuid
+  subdomain         String?   @unique @db.Text
+  subdomainActive   Boolean   @default(false) @map("subdomain_active")
+  customDomain      String?   @unique @map("custom_domain") @db.Text
+  verificationToken String    @map("verification_token") @db.Text
+  customVerifiedAt  DateTime? @map("custom_verified_at") @db.Timestamptz(3)
+  customActive      Boolean   @default(false) @map("custom_active")
+  published         Boolean   @default(false)
+  templateCode      String?   @map("template_code") @db.Text
+  gym               Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  template          WebsiteTemplate? @relation(fields: [templateCode], references: [code], onDelete: Restrict)
+
+  @@map("gym_websites")
 }
 
 model Subscription {
@@ -140,6 +647,8 @@ model Subscription {
   maxMembers         Int?               @map("max_members")
   maxStaff           Int?               @map("max_staff")
   maxBranches        Int?               @map("max_branches")
+  maxStorageBytes    Int?               @map("max_storage_bytes")
+  billingInterval    BillingInterval    @default(monthly) @map("billing_interval")
   currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(3)
   currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(3)
   startedAt          DateTime?          @map("started_at") @db.Timestamptz(3)
@@ -162,21 +671,115 @@ enum MembershipState {
   @@map("membership_state")
 }
 
+enum MemberAccountStatus {
+  active
+  inactive
+  suspended
+
+  @@map("member_account_status")
+}
+
 model Member {
   id         String       @id @default(uuid()) @db.Uuid
   gymId      String       @map("gym_id") @db.Uuid
   fullName   String       @map("full_name") @db.Text
   contact    String       @db.Text
-  notes      String?      @db.Text
-  leftAt     DateTime?    @map("left_at") @db.Timestamptz(3)
-  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  gym        Gym          @relation(fields: [gymId], references: [id], onDelete: Restrict)
-  membership Membership?
-  payments   MembershipPayment[]
-  messages   Message[]
+  notes         String?             @db.Text
+  leftAt        DateTime?           @map("left_at") @db.Timestamptz(3)
+  accountStatus MemberAccountStatus @default(active) @map("account_status")
+  tags          String[]            @default([])
+  branchId      String?             @map("branch_id") @db.Uuid
+  attendanceCode String?            @unique @map("attendance_code") @db.Text
+  imageValue     String?            @map("image_value") @db.Text
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym           Gym                 @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  branch        GymBranch?          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  membership    Membership?
+  payments      MembershipPayment[]
+  messages      Message[]
+  documents     MemberDocument[]
+  noteEntries   MemberNote[]
+  activities    MemberActivity[]
+  extensions    MembershipExtension[]
+  cancellations MembershipCancellation[]
+  visits        AttendanceVisit[]
+  trainer       MemberTrainer?
+  workout       MemberWorkout?
+  diet          MemberDiet?
+  progress      MemberProgress[]
+  trainerFeedback TrainerFeedback[]
+  convertedLeads  Lead[]
+  classBookings   ClassBooking[]
+  appAccess       MemberAppAccess?
+  appMessages     AppMessage[]
+  birthday        MemberBirthday?
+  loyalty         LoyaltyAccount?
+  referralsMade   Referral[]
+  challengeEntries ChallengeEntry[]
+  rewardGrants    RewardGrant[]
+  couponRedemptions CouponRedemption[]
+  issues            MemberIssue[]
+  feedback          MemberFeedback[]
 
   @@index([gymId])
+  @@index([branchId])
   @@map("members")
+}
+
+model MemberDocument {
+  id          String   @id @default(uuid()) @db.Uuid
+  gymId       String   @map("gym_id") @db.Uuid
+  memberId    String   @map("member_id") @db.Uuid
+  fileName    String   @map("file_name") @db.Text
+  contentType String   @map("content_type") @db.Text
+  sizeBytes   Int      @map("size_bytes")
+  storedName  String   @map("stored_name") @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@map("member_documents")
+}
+
+model MemberNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@map("member_notes")
+}
+
+model MemberActivity {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  kind      String   @db.Text
+  label     String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([memberId, createdAt])
+  @@map("member_activities")
+}
+
+model AttendanceVisit {
+  id           String    @id @default(uuid()) @db.Uuid
+  gymId        String    @map("gym_id") @db.Uuid
+  memberId     String    @map("member_id") @db.Uuid
+  source       String    @db.Text
+  checkedInAt  DateTime  @map("checked_in_at") @db.Timestamptz(3)
+  checkedOutAt DateTime? @map("checked_out_at") @db.Timestamptz(3)
+  note         String?   @db.Text
+  correctedAt  DateTime? @map("corrected_at") @db.Timestamptz(3)
+  member       Member    @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, checkedInAt])
+  @@index([memberId, checkedInAt])
+  @@map("attendance_visits")
 }
 
 model MembershipProduct {
@@ -185,6 +788,9 @@ model MembershipProduct {
   name         String       @db.Text
   pricePaise   Int          @map("price_paise")
   durationDays Int          @map("duration_days")
+  planInterval String?      @map("plan_interval") @db.Text
+  benefits     String[]     @default([])
+  rules        String?      @db.Text
   isActive     Boolean      @default(true) @map("is_active")
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   gym          Gym          @relation(fields: [gymId], references: [id], onDelete: Restrict)
@@ -212,9 +818,41 @@ model Membership {
   member             Member            @relation(fields: [memberId], references: [id], onDelete: Restrict)
   product            MembershipProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
   payments           MembershipPayment[]
+  extensions         MembershipExtension[]
+  cancellations      MembershipCancellation[]
 
   @@index([gymId])
   @@map("memberships")
+}
+
+model MembershipExtension {
+  id           String     @id @default(uuid()) @db.Uuid
+  gymId        String     @map("gym_id") @db.Uuid
+  memberId     String     @map("member_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  days         Int
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  member       Member     @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+
+  @@index([memberId])
+  @@map("membership_extensions")
+}
+
+model MembershipCancellation {
+  id           String     @id @default(uuid()) @db.Uuid
+  gymId        String     @map("gym_id") @db.Uuid
+  memberId     String     @map("member_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  reason       String     @db.Text
+  status       String     @default("requested") @db.Text
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt    DateTime?  @map("decided_at") @db.Timestamptz(3)
+  member       Member     @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, status])
+  @@map("membership_cancellations")
 }
 
 enum PaymentMethod {
@@ -287,13 +925,788 @@ model StaffMember {
   canCreate  Boolean      @map("can_create")
   canManage  Boolean      @map("can_manage")
   disabledAt DateTime?    @map("disabled_at") @db.Timestamptz(3)
+  phone      String?      @db.Text
+  bio        String?      @db.Text
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   user       UserAccount  @relation(fields: [userId], references: [id], onDelete: Restrict)
   gym        Gym          @relation(fields: [gymId], references: [id], onDelete: Restrict)
   template   RoleTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  shifts     StaffShift[]
+  attendance StaffAttendance[]
+  leave      StaffLeave[]
+  trainees   MemberTrainer[]
+  feedback   TrainerFeedback[]
+  assignedLeads Lead[]
+  classes       FitnessClass[]
+  trainerMessages TrainerMessage[]
 
   @@index([gymId])
   @@map("staff_members")
+}
+
+model MemberTrainer {
+  id        String      @id @default(uuid()) @db.Uuid
+  gymId     String      @map("gym_id") @db.Uuid
+  memberId  String      @unique @map("member_id") @db.Uuid
+  staffId   String      @map("staff_id") @db.Uuid
+  member    Member      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([staffId])
+  @@map("member_trainers")
+}
+
+model StaffShift {
+  id       String      @id @default(uuid()) @db.Uuid
+  gymId    String      @map("gym_id") @db.Uuid
+  staffId  String      @map("staff_id") @db.Uuid
+  weekday  Int
+  starts   String      @db.Text
+  ends     String      @db.Text
+  staff    StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([staffId, weekday])
+  @@map("staff_shifts")
+}
+
+model StaffAttendance {
+  id       String      @id @default(uuid()) @db.Uuid
+  gymId    String      @map("gym_id") @db.Uuid
+  staffId  String      @map("staff_id") @db.Uuid
+  workDay  DateTime    @map("work_day") @db.Date
+  status   String      @db.Text
+  staff    StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([staffId, workDay])
+  @@map("staff_attendance")
+}
+
+model StaffLeave {
+  id        String      @id @default(uuid()) @db.Uuid
+  gymId     String      @map("gym_id") @db.Uuid
+  staffId   String      @map("staff_id") @db.Uuid
+  startsOn  DateTime    @map("starts_on") @db.Date
+  endsOn    DateTime    @map("ends_on") @db.Date
+  reason    String      @db.Text
+  status    String      @default("requested") @db.Text
+  decidedAt DateTime?   @map("decided_at") @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, status])
+  @@map("staff_leave")
+}
+
+model Exercise {
+  id               String            @id @default(uuid()) @db.Uuid
+  gymId            String            @map("gym_id") @db.Uuid
+  name             String            @db.Text
+  category         String            @db.Text
+  instructions     String?           @db.Text
+  mediaStoredName  String?           @map("media_stored_name") @db.Text
+  mediaContentType String?           @map("media_content_type") @db.Text
+  mediaFileName    String?           @map("media_file_name") @db.Text
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym              Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  items            WorkoutExercise[]
+
+  @@index([gymId, category])
+  @@map("exercises")
+}
+
+model WorkoutTemplate {
+  id        String            @id @default(uuid()) @db.Uuid
+  gymId     String            @map("gym_id") @db.Uuid
+  name      String            @db.Text
+  notes     String?           @db.Text
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  exercises WorkoutExercise[]
+  assignments MemberWorkout[]
+
+  @@index([gymId])
+  @@map("workout_templates")
+}
+
+model WorkoutExercise {
+  id           String          @id @default(uuid()) @db.Uuid
+  templateId   String          @map("template_id") @db.Uuid
+  exerciseId   String          @map("exercise_id") @db.Uuid
+  sortOrder    Int             @map("sort_order")
+  sets         Int
+  reps         Int
+  restSeconds  Int             @default(0) @map("rest_seconds")
+  template     WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  exercise     Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@index([templateId])
+  @@map("workout_exercises")
+}
+
+model MemberWorkout {
+  memberId   String          @id @map("member_id") @db.Uuid
+  gymId      String          @map("gym_id") @db.Uuid
+  templateId String          @map("template_id") @db.Uuid
+  weekdays   Int[]
+  member     Member          @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  template   WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@map("member_workouts")
+}
+
+model DietTemplate {
+  id        String         @id @default(uuid()) @db.Uuid
+  gymId     String         @map("gym_id") @db.Uuid
+  name      String         @db.Text
+  notes     String?        @db.Text
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym            @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  items     DietItem[]
+  assignments MemberDiet[]
+
+  @@index([gymId])
+  @@map("diet_templates")
+}
+
+model DietItem {
+  id         String       @id @default(uuid()) @db.Uuid
+  templateId String       @map("template_id") @db.Uuid
+  sortOrder  Int          @map("sort_order")
+  meal       String       @db.Text
+  name       String       @db.Text
+  portion    String       @db.Text
+  template   DietTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([templateId])
+  @@map("diet_items")
+}
+
+model MemberDiet {
+  memberId   String       @id @map("member_id") @db.Uuid
+  gymId      String       @map("gym_id") @db.Uuid
+  templateId String       @map("template_id") @db.Uuid
+  member     Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  template   DietTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@map("member_diets")
+}
+
+model MemberProgress {
+  id           String   @id @default(uuid()) @db.Uuid
+  gymId        String   @map("gym_id") @db.Uuid
+  memberId     String   @map("member_id") @db.Uuid
+  recordedOn   DateTime @map("recorded_on") @db.Date
+  weightGrams  Int      @map("weight_grams")
+  note         String?  @db.Text
+  member       Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([memberId, recordedOn])
+  @@map("member_progress")
+}
+
+model TrainerFeedback {
+  id        String       @id @default(uuid()) @db.Uuid
+  gymId     String       @map("gym_id") @db.Uuid
+  memberId  String       @map("member_id") @db.Uuid
+  staffId   String?      @map("staff_id") @db.Uuid
+  authorName String      @map("author_name") @db.Text
+  body      String       @db.Text
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  member    Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  staff     StaffMember? @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([memberId, createdAt])
+  @@map("trainer_feedback")
+}
+
+model Lead {
+  id         String       @id @default(uuid()) @db.Uuid
+  gymId      String       @map("gym_id") @db.Uuid
+  fullName   String       @map("full_name") @db.Text
+  contact    String       @db.Text
+  source     String       @db.Text
+  stage      String       @default("new") @db.Text
+  lostReason String?      @map("lost_reason") @db.Text
+  assigneeId String?      @map("assignee_id") @db.Uuid
+  memberId   String?      @map("member_id") @db.Uuid
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym        Gym          @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  assignee   StaffMember? @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  member     Member?      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  followUps  LeadFollowUp[]
+  trials     LeadTrial[]
+  events     LeadEvent[]
+
+  @@index([gymId, createdAt])
+  @@map("leads")
+}
+
+model LeadFollowUp {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  dueOn     DateTime @map("due_on") @db.Date
+  note      String   @db.Text
+  status    String   @default("pending") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, dueOn])
+  @@map("lead_follow_ups")
+}
+
+model LeadTrial {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  trialOn   DateTime @map("trial_on") @db.Date
+  status    String   @default("scheduled") @db.Text
+  note      String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, trialOn])
+  @@map("lead_trials")
+}
+
+model LeadEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  kind      String   @db.Text
+  label     String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, createdAt])
+  @@map("lead_events")
+}
+
+model FitnessClass {
+  id          String         @id @default(uuid()) @db.Uuid
+  gymId       String         @map("gym_id") @db.Uuid
+  name        String         @db.Text
+  description String?        @db.Text
+  capacity    Int
+  trainerId   String?        @map("trainer_id") @db.Uuid
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym         Gym            @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  trainer     StaffMember?   @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  slots       ClassSlot[]
+  sessions    ClassSession[]
+
+  @@index([gymId])
+  @@map("fitness_classes")
+}
+
+model ClassSlot {
+  id        String       @id @default(uuid()) @db.Uuid
+  gymId     String       @map("gym_id") @db.Uuid
+  classId   String       @map("class_id") @db.Uuid
+  weekday   Int
+  starts    String       @db.Text
+  ends      String       @db.Text
+  fitnessClass FitnessClass @relation(fields: [classId], references: [id], onDelete: Restrict)
+
+  @@unique([classId, weekday, starts])
+  @@map("class_slots")
+}
+
+model ClassSession {
+  id        String         @id @default(uuid()) @db.Uuid
+  gymId     String         @map("gym_id") @db.Uuid
+  classId   String         @map("class_id") @db.Uuid
+  sessionOn DateTime       @map("session_on") @db.Date
+  starts    String         @db.Text
+  ends      String         @db.Text
+  fitnessClass FitnessClass @relation(fields: [classId], references: [id], onDelete: Restrict)
+  bookings  ClassBooking[]
+
+  @@unique([classId, sessionOn, starts])
+  @@index([gymId, sessionOn])
+  @@map("class_sessions")
+}
+
+model ClassBooking {
+  id        String       @id @default(uuid()) @db.Uuid
+  gymId     String       @map("gym_id") @db.Uuid
+  sessionId String       @map("session_id") @db.Uuid
+  memberId  String       @map("member_id") @db.Uuid
+  status    String       @db.Text
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  session   ClassSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  member    Member       @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId, status])
+  @@map("class_bookings")
+}
+
+model GymWebsiteContent {
+  gymId             String   @id @map("gym_id") @db.Uuid
+  headline          String?  @db.Text
+  intro             String?  @db.Text
+  about             String?  @db.Text
+  phone             String?  @db.Text
+  email             String?  @db.Text
+  address           String?  @db.Text
+  mapsUrl           String?  @map("maps_url") @db.Text
+  seoTitle          String?  @map("seo_title") @db.Text
+  seoDescription    String?  @map("seo_description") @db.Text
+  enquiriesEnabled  Boolean  @default(true) @map("enquiries_enabled")
+  trialsEnabled     Boolean  @default(true) @map("trials_enabled")
+  showPlans         Boolean  @default(false) @map("show_plans")
+  facilities        String[] @default([])
+  trainerIds        String[] @default([]) @map("trainer_ids")
+  productIds        String[] @default([]) @map("product_ids")
+  gym               Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@map("gym_website_content")
+}
+
+model WebsiteGalleryImage {
+  id          String @id @default(uuid()) @db.Uuid
+  gymId       String @map("gym_id") @db.Uuid
+  fileName    String @map("file_name") @db.Text
+  contentType String @map("content_type") @db.Text
+  sizeBytes   Int    @map("size_bytes")
+  storedName  String @map("stored_name") @db.Text
+  sortOrder   Int    @map("sort_order")
+  gym         Gym    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, sortOrder])
+  @@map("website_gallery")
+}
+
+model WebsiteTestimonial {
+  id        String @id @default(uuid()) @db.Uuid
+  gymId     String @map("gym_id") @db.Uuid
+  name      String @db.Text
+  quote     String @db.Text
+  sortOrder Int    @map("sort_order")
+  gym       Gym    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, sortOrder])
+  @@map("website_testimonials")
+}
+
+model MemberApp {
+  gymId            String  @id @map("gym_id") @db.Uuid
+  appName          String? @map("app_name") @db.Text
+  primaryColor     String? @map("primary_color") @db.Text
+  accentColor      String? @map("accent_color") @db.Text
+  workouts         Boolean @default(true)
+  diet             Boolean @default(true)
+  membership       Boolean @default(true)
+  attendance       Boolean @default(true)
+  announcements    Boolean @default(true)
+  communication    Boolean @default(true)
+  showInstructions Boolean @default(true) @map("show_instructions")
+  showMedia        Boolean @default(true) @map("show_media")
+  showPortions     Boolean @default(true) @map("show_portions")
+  showPrice        Boolean @default(false) @map("show_price")
+  showBenefits     Boolean @default(true) @map("show_benefits")
+  showExpiry       Boolean @default(true) @map("show_expiry")
+  qrEnabled        Boolean @default(true) @map("qr_enabled")
+  welcomeTitle     String? @map("welcome_title") @db.Text
+  welcomeBody      String? @map("welcome_body") @db.Text
+  supportNote      String? @map("support_note") @db.Text
+  gym              Gym     @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@map("member_apps")
+}
+
+model MemberAppAccess {
+  memberId   String  @id @map("member_id") @db.Uuid
+  gymId      String  @map("gym_id") @db.Uuid
+  appEnabled Boolean @default(true) @map("app_enabled")
+  member     Member  @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@map("member_app_access")
+}
+
+model AppAnnouncement {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  title     String   @db.Text
+  body      String   @db.Text
+  published Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("app_announcements")
+}
+
+model AppNotification {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  title     String   @db.Text
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("app_notifications")
+}
+
+model AppMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("app_messages")
+}
+
+model MarketingSettings {
+  gymId            String  @id @map("gym_id") @db.Uuid
+  whatsappEnabled  Boolean @default(false) @map("whatsapp_enabled")
+  smsEnabled       Boolean @default(false) @map("sms_enabled")
+  emailEnabled     Boolean @default(false) @map("email_enabled")
+  referralEnabled  Boolean @default(false) @map("referral_enabled")
+  referralPoints   Int     @default(0) @map("referral_points")
+  renewalEnabled   Boolean @default(false) @map("renewal_enabled")
+  renewalDays      Int     @default(7) @map("renewal_days")
+  renewalChannel   String  @default("email") @map("renewal_channel") @db.Text
+  renewalBody      String? @map("renewal_body") @db.Text
+  birthdayEnabled  Boolean @default(false) @map("birthday_enabled")
+  birthdayChannel  String  @default("email") @map("birthday_channel") @db.Text
+  birthdayBody     String? @map("birthday_body") @db.Text
+  gym              Gym     @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@map("marketing_settings")
+}
+
+model Promotion {
+  id          String    @id @default(uuid()) @db.Uuid
+  gymId       String    @map("gym_id") @db.Uuid
+  name        String    @db.Text
+  description String?   @db.Text
+  percentOff  Int       @map("percent_off")
+  startsOn    DateTime? @map("starts_on") @db.Date
+  endsOn      DateTime? @map("ends_on") @db.Date
+  active      Boolean   @default(true)
+  gym         Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId])
+  @@map("promotions")
+}
+
+model Coupon {
+  id         String             @id @default(uuid()) @db.Uuid
+  gymId      String             @map("gym_id") @db.Uuid
+  code       String             @db.Text
+  percentOff Int                @map("percent_off")
+  maxUses    Int?               @map("max_uses")
+  active     Boolean            @default(true)
+  gym        Gym                @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  redemptions CouponRedemption[]
+
+  @@unique([gymId, code])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  couponId  String   @map("coupon_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  coupon    Coupon   @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@map("coupon_redemptions")
+}
+
+model Referral {
+  id               String   @id @default(uuid()) @db.Uuid
+  gymId            String   @map("gym_id") @db.Uuid
+  referrerId       String   @map("referrer_id") @db.Uuid
+  referredName     String   @map("referred_name") @db.Text
+  referredContact  String   @map("referred_contact") @db.Text
+  status           String   @default("pending") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym              Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  referrer         Member   @relation(fields: [referrerId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("referrals")
+}
+
+model MemberBirthday {
+  memberId String @id @map("member_id") @db.Uuid
+  gymId    String @map("gym_id") @db.Uuid
+  month    Int
+  day      Int
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@map("member_birthdays")
+}
+
+model LoyaltyAccount {
+  memberId String @id @map("member_id") @db.Uuid
+  gymId    String @map("gym_id") @db.Uuid
+  points   Int    @default(0)
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@map("loyalty_accounts")
+}
+
+model Campaign {
+  id             String   @id @default(uuid()) @db.Uuid
+  gymId          String   @map("gym_id") @db.Uuid
+  kind           String   @db.Text
+  name           String   @db.Text
+  channel        String   @db.Text
+  body           String   @db.Text
+  recipientCount Int      @map("recipient_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym            Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("campaigns")
+}
+
+model Challenge {
+  id        String           @id @default(uuid()) @db.Uuid
+  gymId     String           @map("gym_id") @db.Uuid
+  name      String           @db.Text
+  goal      String           @db.Text
+  startsOn  DateTime         @map("starts_on") @db.Date
+  endsOn    DateTime         @map("ends_on") @db.Date
+  active    Boolean          @default(true)
+  gym       Gym              @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  entries   ChallengeEntry[]
+
+  @@index([gymId])
+  @@map("challenges")
+}
+
+model ChallengeEntry {
+  id          String    @id @default(uuid()) @db.Uuid
+  gymId       String    @map("gym_id") @db.Uuid
+  challengeId String    @map("challenge_id") @db.Uuid
+  memberId    String    @map("member_id") @db.Uuid
+  progress    Int       @default(0)
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Restrict)
+  member      Member    @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([challengeId, memberId])
+  @@map("challenge_entries")
+}
+
+model Reward {
+  id         String       @id @default(uuid()) @db.Uuid
+  gymId      String       @map("gym_id") @db.Uuid
+  name       String       @db.Text
+  pointsCost Int          @map("points_cost")
+  active     Boolean      @default(true)
+  gym        Gym          @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  grants     RewardGrant[]
+
+  @@index([gymId])
+  @@map("rewards")
+}
+
+model RewardGrant {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  rewardId  String   @map("reward_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  reward    Reward   @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@map("reward_grants")
+}
+
+model Equipment {
+  id          String                @id @default(uuid()) @db.Uuid
+  gymId       String                @map("gym_id") @db.Uuid
+  name        String                @db.Text
+  category    String                @db.Text
+  status      String                @default("available") @db.Text
+  location    String?               @db.Text
+  serial      String?               @db.Text
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym         Gym                   @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  schedules   MaintenanceSchedule[]
+  repairs     EquipmentRepair[]
+
+  @@index([gymId, category])
+  @@map("equipment")
+}
+
+model MaintenanceSchedule {
+  id        String    @id @default(uuid()) @db.Uuid
+  gymId     String    @map("gym_id") @db.Uuid
+  equipmentId String  @map("equipment_id") @db.Uuid
+  name      String    @db.Text
+  everyDays Int       @map("every_days")
+  nextDue   DateTime  @map("next_due") @db.Date
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  @@index([equipmentId, nextDue])
+  @@map("maintenance_schedules")
+}
+
+model EquipmentRepair {
+  id          String    @id @default(uuid()) @db.Uuid
+  gymId       String    @map("gym_id") @db.Uuid
+  equipmentId String    @map("equipment_id") @db.Uuid
+  repairedOn  DateTime  @map("repaired_on") @db.Date
+  note        String    @db.Text
+  costPaise   Int?      @map("cost_paise")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  @@index([equipmentId, repairedOn])
+  @@map("equipment_repairs")
+}
+
+model Supplier {
+  id        String          @id @default(uuid()) @db.Uuid
+  gymId     String          @map("gym_id") @db.Uuid
+  name      String          @db.Text
+  phone     String?         @db.Text
+  email     String?         @db.Text
+  gym       Gym             @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  items     InventoryItem[]
+  purchases Purchase[]
+
+  @@index([gymId])
+  @@map("suppliers")
+}
+
+model InventoryItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  gymId       String          @map("gym_id") @db.Uuid
+  supplierId  String?         @map("supplier_id") @db.Uuid
+  name        String          @db.Text
+  sku         String?         @db.Text
+  unit        String          @default("pcs") @db.Text
+  onHand      Int             @default(0) @map("on_hand")
+  reorderAt   Int             @default(0) @map("reorder_at")
+  gym         Gym             @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  supplier    Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  movements   StockMovement[]
+  purchases   Purchase[]
+
+  @@unique([gymId, sku])
+  @@index([gymId])
+  @@map("inventory_items")
+}
+
+model StockMovement {
+  id        String        @id @default(uuid()) @db.Uuid
+  gymId     String        @map("gym_id") @db.Uuid
+  itemId    String        @map("item_id") @db.Uuid
+  kind      String        @db.Text
+  delta     Int
+  note      String        @db.Text
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  item      InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@map("stock_movements")
+}
+
+model Purchase {
+  id           String        @id @default(uuid()) @db.Uuid
+  gymId        String        @map("gym_id") @db.Uuid
+  supplierId   String        @map("supplier_id") @db.Uuid
+  itemId       String        @map("item_id") @db.Uuid
+  quantity     Int
+  amountPaise  Int           @map("amount_paise")
+  purchasedOn  DateTime      @map("purchased_on") @db.Date
+  note         String?       @db.Text
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  supplier     Supplier      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  item         InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, purchasedOn])
+  @@map("purchases")
+}
+
+model MemberIssue {
+  id         String            @id @default(uuid()) @db.Uuid
+  gymId      String            @map("gym_id") @db.Uuid
+  memberId   String            @map("member_id") @db.Uuid
+  kind       String            @db.Text
+  subject    String            @db.Text
+  body       String            @db.Text
+  priority   String            @default("normal") @db.Text
+  status     String            @default("open") @db.Text
+  resolution String?           @db.Text
+  resolvedAt DateTime?         @map("resolved_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym        Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  member     Member            @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  notes      MemberIssueNote[]
+
+  @@index([gymId, createdAt])
+  @@map("member_issues")
+}
+
+model MemberIssueNote {
+  id        String      @id @default(uuid()) @db.Uuid
+  issueId   String      @map("issue_id") @db.Uuid
+  body      String      @db.Text
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  issue     MemberIssue @relation(fields: [issueId], references: [id], onDelete: Restrict)
+
+  @@index([issueId, createdAt])
+  @@map("member_issue_notes")
+}
+
+model MemberFeedback {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  rating    Int
+  body      String   @db.Text
+  status    String   @default("new") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("member_feedback")
+}
+
+model TrainerMessage {
+  id        String      @id @default(uuid()) @db.Uuid
+  gymId     String      @map("gym_id") @db.Uuid
+  staffId   String      @map("staff_id") @db.Uuid
+  body      String      @db.Text
+  delivery  String      @default("recorded") @db.Text
+  sent      Boolean     @default(false)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym         @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("trainer_messages")
+}
+
+model GymNotice {
+  id        String   @id @default(uuid()) @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  title     String   @db.Text
+  body      String   @db.Text
+  published Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("gym_notices")
 }
 
 model AuditLog {

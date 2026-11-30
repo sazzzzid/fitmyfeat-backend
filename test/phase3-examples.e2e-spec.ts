@@ -5,6 +5,7 @@ import {
   adminToken,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   signIn,
   type GymPlatform,
@@ -83,11 +84,7 @@ describe('phase 3 acceptance examples', () => {
       .expect(409)
       .expect({ statusCode: 409, message: 'Member limit reached' });
     await allowMembers(owner.gymId, 1);
-    const created = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Asha Rao', contact: '555' })
-      .expect(201);
+    const created = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555' }).expect(201);
     expect(created.body.membership).toBeNull();
     await request(server())
       .post('/members')
@@ -106,11 +103,7 @@ describe('phase 3 acceptance examples', () => {
   it('assigns, renews, freezes, and keeps the snapshot', async () => {
     const owner = await activeGymOwner(platform, 'membership@gym.test');
     await allowMembers(owner.gymId, null);
-    const member = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Asha Rao', contact: '555', notes: 'front desk' })
-      .expect(201);
+    const member =     await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555', notes: 'front desk' }).expect(201);
     await request(server())
       .post('/membership-products')
       .set(as(owner.token))
@@ -197,11 +190,7 @@ describe('phase 3 acceptance examples', () => {
     const second = await activeGymOwner(platform, 'owner-b@gym.test');
     await allowMembers(first.gymId, null);
     await allowMembers(second.gymId, null);
-    const member = await request(server())
-      .post('/members')
-      .set(as(first.token))
-      .send({ fullName: 'Asha Rao', contact: '555' })
-      .expect(201);
+    const member =     await postMember(server(), first.token, { fullName: 'Asha Rao', contact: '555' }).expect(201);
     const product = await request(server())
       .post('/membership-products')
       .set(as(first.token))

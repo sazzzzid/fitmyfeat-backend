@@ -47,4 +47,16 @@ describe('frontend origin', () => {
       isAllowedFrontendOrigin('http://app.fitmyfeat.com', configured),
     ).toBe(false);
   });
+
+  it('allows a local gym hostname on the dev port only', () => {
+    expect(
+      isAllowedFrontendOrigin('http://dolewalagym.localhost:3001', configured),
+    ).toBe(true);
+    expect(
+      isAllowedFrontendOrigin('http://api.localhost:3001', configured),
+    ).toBe(false);
+    expect(
+      isAllowedFrontendOrigin('http://dolewalagym.localhost:4000', configured),
+    ).toBe(false);
+  });
 });

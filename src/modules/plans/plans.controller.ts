@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -39,5 +40,12 @@ export class PlansController {
   @RequirePermission('manage_plans')
   update(@Param('code') code: string, @Body() dto: UpdatePlanDto) {
     return this.plansService.update(code, dto);
+  }
+
+  @Delete(':code')
+  @HttpCode(200)
+  @RequirePermission('manage_plans')
+  remove(@Param('code') code: string) {
+    return this.plansService.remove(code);
   }
 }

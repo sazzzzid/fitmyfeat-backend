@@ -42,6 +42,9 @@ export function reportedStatus(
   if (row.status === 'failed') {
     return 'failed';
   }
+  if (row.status === 'suspended') {
+    return 'suspended';
+  }
   return isInEffect(row, now) ? row.status : 'expired';
 }
 
@@ -85,6 +88,8 @@ export function whereReportedStatus(
       };
     case 'failed':
       return { status: 'failed' };
+    case 'suspended':
+      return { status: 'suspended' };
   }
 }
 
@@ -113,6 +118,7 @@ export function entitlementsFrom(
     inEffect === null ||
     inEffect.status === 'pending_payment' ||
     inEffect.status === 'failed' ||
+    inEffect.status === 'suspended' ||
     inEffect.currentPeriodEnd === null
   ) {
     return emptyEntitlements();

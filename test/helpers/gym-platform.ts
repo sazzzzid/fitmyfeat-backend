@@ -15,6 +15,26 @@ import { PrismaService } from '../../src/infrastructure/database/prisma.service.
 import { PlanSeedService } from '../../src/modules/plans/plan-seed.service.js';
 import { TINY_PNG } from './tiny-png.js';
 
+export function postMember(
+  server: Parameters<typeof request>[0],
+  authorization: string | { Authorization: string },
+  fields: { fullName: string; contact: string; notes?: string; tags?: string[] },
+) {
+  const header = typeof authorization === 'string' ? { Authorization: `Bearer ${authorization}` } : authorization;
+  let pending = request(server)
+    .post('/members')
+    .set(header)
+    .field('fullName', fields.fullName)
+    .field('contact', fields.contact);
+  if (fields.notes !== undefined) {
+    pending = pending.field('notes', fields.notes);
+  }
+  if (fields.tags !== undefined) {
+    pending = pending.field('tags', JSON.stringify(fields.tags));
+  }
+  return pending.attach('image', TINY_PNG, { filename: 'member.png', contentType: 'image/png' });
+}
+
 export interface GymPlatform {
   app: INestApplication<App>;
   prisma: PrismaService;
@@ -119,7 +139,7 @@ export async function createGymPlatform(): Promise<GymPlatform> {
 export async function resetPlatform(platform: GymPlatform): Promise<void> {
   assertTestDatabase(process.env.DATABASE_URL);
   await platform.prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "messages", "gym_automations", "audit_logs", "staff_members", "platform_charges", "expenses", "membership_payments", "memberships", "membership_products", "members", "settlements", "subscriptions", "plans", "gyms", "owner_profiles", "user_accounts", "message_templates", "role_templates", "role_permissions", "permissions", "roles" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "messages", "gym_automations", "audit_logs", "staff_members", "platform_charges", "expenses", "membership_payments", "memberships", "membership_products", "members", "settlements", "subscriptions", "plan_modules", "organization_module_exceptions", "platform_modules", "member_issue_notes", "member_issues", "member_feedback", "trainer_messages", "gym_notices", "purchases", "stock_movements", "inventory_items", "suppliers", "equipment_repairs", "maintenance_schedules", "equipment", "reward_grants", "rewards", "challenge_entries", "challenges", "campaigns", "loyalty_accounts", "member_birthdays", "referrals", "coupon_redemptions", "coupons", "promotions", "marketing_settings", "app_messages", "app_notifications", "app_announcements", "member_app_access", "member_apps", "website_gallery", "website_testimonials", "gym_website_content", "gym_websites", "website_templates", "platform_websites", "plans", "gyms", "owner_profiles", "user_logins", "user_sessions", "user_accounts", "message_templates", "role_templates", "role_permissions", "permission_group_items", "permission_groups", "permissions", "roles", "platform_settings", "platform_restores", "platform_backups", "platform_client_logs", "platform_job_runs", "platform_deployments", "platform_incidents", "support_ticket_notes", "support_tickets", "support_onboarding", "platform_announcements", "platform_notices", "release_notes", "knowledge_articles", "customer_feedback", "platform_data_access", "class_bookings", "class_sessions", "class_slots", "fitness_classes", "lead_events", "lead_trials", "lead_follow_ups", "leads", "trainer_feedback", "member_progress", "member_diets", "diet_items", "diet_templates", "member_workouts", "workout_exercises", "workout_templates", "exercises", "member_trainers", "staff_attendance", "staff_leave", "staff_shifts", "attendance_visits", "membership_extensions", "membership_cancellations", "member_activities", "member_notes", "member_documents", "gym_holidays", "gym_branches", "gym_configurations" RESTART IDENTITY CASCADE',
   );
   await platform.seed.seed();
   await platform.planSeed.seed();

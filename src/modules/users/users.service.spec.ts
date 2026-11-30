@@ -69,8 +69,9 @@ describe('UsersService', () => {
         return staffUserIds.has(where.userId) ? { userId: where.userId } : null;
       }),
     },
+    auditLog: { create: vi.fn(async () => ({})) },
   };
-  const service = new UsersService(prisma as unknown as PrismaService);
+  const service = new UsersService(prisma as unknown as PrismaService, {} as never);
 
   it('lists every stored account and omits the hash', async () => {
     await expect(service.list()).resolves.toEqual({
@@ -85,7 +86,7 @@ describe('UsersService', () => {
   it('replaces only roleId for a known email and exact role name', async () => {
     const beforeEmail = users[1]?.email;
     const beforeHash = users[1]?.passwordHash;
-    await service.assignRole(' Owner@gym.test ', 'Super_Admin');
+    await service.assignRole('actor', ' Owner@gym.test ', 'Super_Admin');
     expect(update).toHaveBeenCalledWith({
       where: { id: 'user-2' },
       data: { roleId: 'role-super' },
@@ -100,10 +101,10 @@ describe('UsersService', () => {
   it('writes nothing for an unknown email or unknown role name', async () => {
     update.mockClear();
     await expect(
-      service.assignRole('missing@gym.test', 'Gym_Owner'),
+      service.assignRole('actor', 'missing@gym.test', 'Gym_Owner'),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.assignRole('owner@gym.test', 'super_admin'),
+      service.assignRole('actor', 'owner@gym.test', 'super_admin'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(update).not.toHaveBeenCalled();
     expect(prisma.userAccount.create).not.toHaveBeenCalled();
@@ -112,11 +113,11 @@ describe('UsersService', () => {
 
   it('rejects assigning Gym_Staff and rejects changing a staff account', async () => {
     update.mockClear();
-    await expect(service.assignRole('owner@gym.test', 'Gym_Staff')).rejects.toBeInstanceOf(
+    await expect(service.assignRole('actor', 'owner@gym.test', 'Gym_Staff')).rejects.toBeInstanceOf(
       BadRequestException,
     );
     staffUserIds.add('user-2');
-    await expect(service.assignRole('owner@gym.test', 'Super_Admin')).rejects.toThrow(
+    await expect(service.assignRole('actor', 'owner@gym.test', 'Super_Admin')).rejects.toThrow(
       new ConflictException('Staff role cannot be changed'),
     );
     expect(update).not.toHaveBeenCalled();

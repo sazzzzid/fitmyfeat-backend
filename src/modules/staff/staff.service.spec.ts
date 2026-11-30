@@ -154,6 +154,8 @@ function createHarness(partial: Partial<Store> = {}) {
         store.clock += 1;
         const row: StaffMember = {
           ...data,
+          phone: data.phone ?? null,
+          bio: data.bio ?? null,
           id: crypto.randomUUID(),
           disabledAt: null,
           createdAt: new Date(store.clock),

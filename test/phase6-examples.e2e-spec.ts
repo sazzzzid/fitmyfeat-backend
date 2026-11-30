@@ -5,6 +5,7 @@ import {
   adminToken,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   signIn,
   type GymPlatform,
@@ -85,11 +86,7 @@ describe('phase 6 acceptance examples', () => {
       .set(as(owner.token))
       .send({ name: 'Week', pricePaise: 1000, durationDays: 7 })
       .expect(201);
-    const member = await request(server())
-      .post('/members')
-      .set(as(owner.token))
-      .send({ fullName: 'Asha Rao', contact: '55555555' })
-      .expect(201);
+    const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '55555555' }).expect(201);
     await request(server())
       .post(`/members/${member.body.id}/membership`)
       .set(as(owner.token))

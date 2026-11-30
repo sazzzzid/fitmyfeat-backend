@@ -1,0 +1,82 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Allow, IsOptional, IsString } from 'class-validator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { RequireMemberAccess } from '../../common/decorators/require-member-access.decorator.js';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
+import { QUERY_INVALID } from '../../common/validation/list-query.js';
+import { AttendanceService } from './attendance.service.js';
+
+class AttendanceDto {
+  @IsOptional() @Allow() memberId?: unknown;
+  @IsOptional() @Allow() code?: unknown;
+  @IsOptional() @Allow() checkedInAt?: unknown;
+  @IsOptional() @Allow() checkedOutAt?: unknown;
+  @IsOptional() @Allow() note?: unknown;
+}
+
+class AttendanceQueryDto {
+  @IsOptional() @IsString({ message: QUERY_INVALID }) memberId?: string;
+  @IsOptional() @IsString({ message: QUERY_INVALID }) day?: string;
+  @IsOptional() @IsString({ message: QUERY_INVALID }) month?: string;
+}
+
+@Controller('attendance')
+export class AttendanceController {
+  constructor(private readonly attendance: AttendanceService) {}
+
+  @Get()
+  @RequireMemberAccess('view')
+  history(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
+    return this.attendance.history(user.id, query.memberId, query.day);
+  }
+
+  @Get('reports/daily')
+  @RequireMemberAccess('view')
+  daily(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
+    return this.attendance.daily(user.id, query.day);
+  }
+
+  @Get('reports/monthly')
+  @RequireMemberAccess('view')
+  monthly(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
+    return this.attendance.monthly(user.id, query.month);
+  }
+
+  @Get('alerts')
+  @RequireMemberAccess('view')
+  alerts(@CurrentUser() user: AuthenticatedUser) {
+    return this.attendance.alerts(user.id);
+  }
+
+  @Post('check-in')
+  @HttpCode(201)
+  @RequireMemberAccess('create')
+  checkIn(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
+    return this.attendance.checkIn(user.id, String(body.memberId ?? ''));
+  }
+
+  @Post('qr')
+  @HttpCode(201)
+  @RequireMemberAccess('create')
+  qr(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
+    return this.attendance.checkInQr(user.id, body);
+  }
+
+  @Post('check-out')
+  @HttpCode(200)
+  @RequireMemberAccess('manage')
+  checkOut(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
+    return this.attendance.checkOut(user.id, String(body.memberId ?? ''));
+  }
+
+  @Patch(':id')
+  @HttpCode(200)
+  @RequireMemberAccess('manage')
+  correct(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: AttendanceDto,
+  ) {
+    return this.attendance.correct(user.id, id, body);
+  }
+}

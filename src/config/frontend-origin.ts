@@ -35,11 +35,15 @@ export function isAllowedFrontendOrigin(
   } catch {
     return false;
   }
+  const host = url.hostname;
+  if (url.protocol === 'http:' && url.port === '3001') {
+    const local = /^([a-z0-9-]+)\.localhost$/.exec(host);
+    return local !== null && !RESERVED_SUBDOMAINS.has(local[1]);
+  }
   if (url.protocol !== 'https:' || url.port !== '') {
     return false;
   }
 
-  const host = url.hostname;
   if (
     host === 'fitmyfeat.com' ||
     host === 'www.fitmyfeat.com' ||

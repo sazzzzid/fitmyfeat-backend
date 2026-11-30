@@ -94,6 +94,23 @@ describe('parseCreatePlan', () => {
     }
   });
 
+  it('accepts duration, storage, and module eligibility', () => {
+    const parsed = parseCreatePlan({
+      ...valid,
+      billingInterval: 'yearly',
+      maxStorageBytes: null,
+      features: { customDomain: true, analytics: false },
+    });
+    expect(parsed.billingInterval).toBe('yearly');
+    expect(parsed.maxStorageBytes).toBeNull();
+    expect(parsed.featureFlags).toEqual(
+      expect.arrayContaining(['attendance', 'diet_plans', 'custom_domain']),
+    );
+    expect(parsed.featureFlags).not.toContain('analytics');
+    rejects(() => parseCreatePlan({ ...valid, billingInterval: 'weekly' }));
+    rejects(() => parseCreatePlan({ ...valid, features: { billing: true } }));
+  });
+
   it('requires every field except isActive', () => {
     for (const field of Object.keys(valid)) {
       rejects(() => parseCreatePlan({ ...valid, [field]: undefined }));
@@ -110,6 +127,20 @@ describe('parseUpdatePlan', () => {
     expect(parseUpdatePlan({ isActive: false, maxStaff: null })).toEqual({
       isActive: false,
       maxStaff: null,
+    });
+  });
+
+  it('returns duration, storage, and a feature selection', () => {
+    expect(
+      parseUpdatePlan({
+        billingInterval: 'quarterly',
+        maxStorageBytes: 1024,
+        features: { memberApp: true },
+      }),
+    ).toEqual({
+      billingInterval: 'quarterly',
+      maxStorageBytes: 1024,
+      featureSelection: { memberApp: true },
     });
   });
 

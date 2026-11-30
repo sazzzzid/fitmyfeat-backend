@@ -6,6 +6,10 @@ import {
   type Permission,
 } from '../../common/constants/permissions.js';
 import { ROLE_NAMES } from '../../common/constants/role-names.js';
+import {
+  PERMISSION_GROUP_SEEDS,
+  PLATFORM_ROLE_SEEDS,
+} from '../../modules/roles/role-access.js';
 import { ROLE_TEMPLATES } from '../../common/constants/role-templates.js';
 import { classifyEmail } from '../../common/validation/email-address.js';
 import { isAcceptedRegistrationPassword } from '../../common/validation/password.js';
@@ -72,15 +76,35 @@ export class PlatformSeedService implements OnApplicationBootstrap {
       });
     }
 
-    for (const name of [
-      ROLE_NAMES.superAdmin,
-      ROLE_NAMES.gymOwner,
-      ROLE_NAMES.gymStaff,
-    ]) {
-      await this.prisma.role.upsert({
-        where: { name },
-        update: {},
-        create: { name },
+    const createdRoles = new Set<string>();
+    for (const spec of PLATFORM_ROLE_SEEDS) {
+      const existing = await this.prisma.role.findUnique({ where: { name: spec.name } });
+      if (existing) {
+        continue;
+      }
+      await this.prisma.role.create({
+        data: {
+          name: spec.name,
+          description: spec.description,
+          rank: spec.rank,
+          platformAccess: spec.platformAccess,
+          supportAccess: spec.supportAccess,
+          privileged: spec.privileged,
+        },
+      });
+      createdRoles.add(spec.name);
+    }
+    for (const spec of PLATFORM_ROLE_SEEDS) {
+      if (!createdRoles.has(spec.name) || spec.parent === null) {
+        continue;
+      }
+      const [role, parent] = await Promise.all([
+        this.prisma.role.findUniqueOrThrow({ where: { name: spec.name } }),
+        this.prisma.role.findUniqueOrThrow({ where: { name: spec.parent } }),
+      ]);
+      await this.prisma.role.update({
+        where: { id: role.id },
+        data: { parentRoleId: parent.id },
       });
     }
 
@@ -102,6 +126,7 @@ export class PlatformSeedService implements OnApplicationBootstrap {
       skipDuplicates: true,
     });
 
+    await this.seedPermissionGroups();
     await this.seedTemplates();
 
     const existingAdmin = await this.prisma.userAccount.findUnique({
@@ -130,6 +155,29 @@ export class PlatformSeedService implements OnApplicationBootstrap {
       if (!isUniqueViolation(error)) {
         throw error;
       }
+    }
+  }
+
+  private async seedPermissionGroups(): Promise<void> {
+    for (const spec of PERMISSION_GROUP_SEEDS) {
+      const existing = await this.prisma.permissionGroup.findUnique({
+        where: { code: spec.code },
+      });
+      const group =
+        existing ??
+        (await this.prisma.permissionGroup.create({
+          data: { code: spec.code, name: spec.name },
+        }));
+      const permissions = await this.prisma.permission.findMany({
+        where: { name: { in: [...spec.permissions] } },
+      });
+      await this.prisma.permissionGroupItem.createMany({
+        data: permissions.map((permission) => ({
+          groupId: group.id,
+          permissionId: permission.id,
+        })),
+        skipDuplicates: true,
+      });
     }
   }
 
@@ -170,7 +218,8 @@ function enabledFor(roleName: string, permissionName: string): boolean {
   if (roleName === ROLE_NAMES.gymOwner) {
     return GYM_OWNER_ENABLED.has(permissionName);
   }
-  return false;
+  const spec = PLATFORM_ROLE_SEEDS.find((role) => role.name === roleName);
+  return spec?.permissions.includes(permissionName) ?? false;
 }
 
 function isPermission(name: string): name is Permission {

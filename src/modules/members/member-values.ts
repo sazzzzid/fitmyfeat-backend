@@ -1,4 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
+import { parseTags } from './member-record-rules.js';
+import {
+  durationForInterval,
+  parseBenefits,
+  parsePlanInterval,
+  parseRules,
+  type PlanInterval,
+} from './membership-rules.js';
 
 export const MEMBER_VALUES_INVALID = 'Member values are not valid';
 export const PRODUCT_VALUES_INVALID = 'Membership product values are not valid';
@@ -32,6 +40,7 @@ export interface MemberValues {
   fullName: string;
   contact: string;
   notes: string | null;
+  tags?: string[];
 }
 
 export interface CreateMemberInput extends MemberValues {
@@ -43,6 +52,9 @@ export interface ProductValues {
   pricePaise: number;
   durationDays: number;
   isActive: boolean;
+  planInterval?: PlanInterval | null;
+  benefits?: string[];
+  rules?: string | null;
 }
 
 export function parseCreateMember(body: object): CreateMemberInput {
@@ -52,19 +64,24 @@ export function parseCreateMember(body: object): CreateMemberInput {
   }
   if (
     record.allowDuplicateContact !== undefined &&
-    typeof record.allowDuplicateContact !== 'boolean'
+    record.allowDuplicateContact !== true &&
+    record.allowDuplicateContact !== false &&
+    record.allowDuplicateContact !== 'true' &&
+    record.allowDuplicateContact !== 'false'
   ) {
     throw invalidMember();
   }
+  const tags = record.tags === undefined ? undefined : parseTags(jsonValue(record.tags));
   return {
     fullName: record.fullName,
     contact: record.contact,
     notes: parseNotes(record.notes, true),
-    allowDuplicateContact: record.allowDuplicateContact === true,
+    allowDuplicateContact: record.allowDuplicateContact === true || record.allowDuplicateContact === 'true',
+    ...(tags === undefined ? {} : { tags }),
   };
 }
 
-export function parseUpdateMember(body: object): Partial<MemberValues> {
+export function parseUpdateMember(body: object, allowEmpty = false): Partial<MemberValues> {
   const record = body as Record<string, unknown>;
   const values: Partial<MemberValues> = {};
   if (record.fullName !== undefined) {
@@ -82,7 +99,10 @@ export function parseUpdateMember(body: object): Partial<MemberValues> {
   if (record.notes !== undefined) {
     values.notes = parseNotes(record.notes, false);
   }
-  if (Object.keys(values).length === 0) {
+  if (record.tags !== undefined) {
+    values.tags = parseTags(jsonValue(record.tags));
+  }
+  if (!allowEmpty && Object.keys(values).length === 0) {
     throw invalidMember();
   }
   return values;
@@ -90,21 +110,24 @@ export function parseUpdateMember(body: object): Partial<MemberValues> {
 
 export function parseCreateProduct(body: object): ProductValues {
   const record = body as Record<string, unknown>;
-  if (
-    !isName(record.name, 64) ||
-    !isPrice(record.pricePaise) ||
-    !isDuration(record.durationDays)
-  ) {
+  const planInterval = parsePlanInterval(record.planInterval);
+  const durationDays = durationFrom(record.durationDays, planInterval);
+  if (!isName(record.name, 64) || !isPrice(record.pricePaise) || durationDays === undefined) {
     throw invalidProduct();
   }
   if (record.isActive !== undefined && typeof record.isActive !== 'boolean') {
     throw invalidProduct();
   }
+  const benefits = record.benefits === undefined ? undefined : parseBenefits(record.benefits);
+  const rules = record.rules === undefined ? undefined : parseRules(record.rules);
   return {
     name: record.name,
     pricePaise: record.pricePaise,
-    durationDays: record.durationDays,
+    durationDays,
     isActive: record.isActive ?? true,
+    ...(planInterval === undefined ? {} : { planInterval }),
+    ...(benefits === undefined ? {} : { benefits }),
+    ...(rules === undefined ? {} : { rules }),
   };
 }
 
@@ -123,17 +146,30 @@ export function parseUpdateProduct(body: object): Partial<ProductValues> {
     }
     values.pricePaise = record.pricePaise;
   }
-  if (record.durationDays !== undefined) {
-    if (!isDuration(record.durationDays)) {
+  if (record.durationDays !== undefined || record.planInterval !== undefined) {
+    const planInterval = parsePlanInterval(record.planInterval);
+    const durationDays = durationFrom(record.durationDays, planInterval);
+    if (durationDays === undefined && planInterval === undefined) {
       throw invalidProduct();
     }
-    values.durationDays = record.durationDays;
+    if (planInterval !== undefined) {
+      values.planInterval = planInterval;
+    }
+    if (durationDays !== undefined) {
+      values.durationDays = durationDays;
+    }
   }
   if (record.isActive !== undefined) {
     if (typeof record.isActive !== 'boolean') {
       throw invalidProduct();
     }
     values.isActive = record.isActive;
+  }
+  if (record.benefits !== undefined) {
+    values.benefits = parseBenefits(record.benefits);
+  }
+  if (record.rules !== undefined) {
+    values.rules = parseRules(record.rules);
   }
   if (Object.keys(values).length === 0) {
     throw invalidProduct();
@@ -151,6 +187,37 @@ function parseNotes(value: unknown, allowMissing: boolean): string | null {
     return value;
   }
   throw invalidMember();
+}
+
+function durationFrom(
+  value: unknown,
+  interval: PlanInterval | null | undefined,
+): number | undefined {
+  if (interval) {
+    const days = durationForInterval(interval);
+    if (value !== undefined && value !== days) {
+      throw invalidProduct();
+    }
+    return days;
+  }
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isDuration(value)) {
+    throw invalidProduct();
+  }
+  return value;
+}
+
+function jsonValue(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw invalidMember();
+  }
 }
 
 function isName(value: unknown, max: number): value is string {

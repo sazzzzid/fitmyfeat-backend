@@ -23,6 +23,7 @@ import {
 } from '../../common/validation/password.js';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { REGISTRATION_CLOSED } from '../platform-settings/platform-settings-rules.js';
 import { PasswordResetMailer } from './password-reset-mailer.js';
 
 const FORGOT_PASSWORD_MESSAGE =
@@ -44,6 +45,22 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
+  private async registrationOpen(): Promise<boolean> {
+    const table = this.prisma.platformSetting;
+    if (!table || typeof table.findUnique !== 'function') {
+      return true;
+    }
+    try {
+      const row = await table.findUnique({
+        where: { id: 'platform' },
+        select: { allowRegistration: true },
+      });
+      return row?.allowRegistration !== false;
+    } catch {
+      return true;
+    }
+  }
+
   async register(
     emailInput: unknown,
     password: unknown,
@@ -57,6 +74,9 @@ export class AuthService {
     }
     if (!isAcceptedRegistrationPassword(password)) {
       throw new BadRequestException('Password is not accepted');
+    }
+    if (!(await this.registrationOpen())) {
+      throw new ForbiddenException(REGISTRATION_CLOSED);
     }
     const role = await this.prisma.role.findUnique({
       where: { name: ROLE_NAMES.gymOwner },
@@ -97,9 +117,20 @@ export class AuthService {
     const hash = user?.passwordHash ?? (await dummyPasswordHash());
     const matches = await bcrypt.compare(password, hash);
     if (!user || !matches) {
+      if (user) {
+        await this.recordLogin(user.id, 'invalid_credentials');
+      }
       throw new UnauthorizedException(
         'Email_Address and password do not match a User_Account',
       );
+    }
+    if (user.disabledAt) {
+      await this.recordLogin(user.id, 'disabled');
+      throw new ForbiddenException('Account is disabled');
+    }
+    if (user.lockedAt) {
+      await this.recordLogin(user.id, 'locked');
+      throw new ForbiddenException('Account is locked');
     }
     const staff = await this.prisma.staffMember.findUnique({
       where: { userId: user.id },
@@ -107,7 +138,15 @@ export class AuthService {
     if (staff?.disabledAt) {
       throw new ForbiddenException('Staff account is disabled');
     }
-    const accessToken = await this.jwt.signAsync({ sub: user.id });
+    const session = await this.prisma.userSession.create({
+      data: { userId: user.id },
+      select: { id: true },
+    });
+    await this.recordLogin(user.id, 'success');
+    const accessToken = await this.jwt.signAsync({
+      sub: user.id,
+      sid: session.id,
+    });
     return { accessToken };
   }
 
@@ -165,14 +204,33 @@ export class AuthService {
       SET password_hash = ${passwordHash},
           password_reset_token_hash = NULL,
           password_reset_expires_at = NULL,
-          password_changed_at = now()
+          password_changed_at = now(),
+          locked_at = NULL
       WHERE password_reset_token_hash = ${this.hashResetToken(token)}
         AND password_reset_expires_at > now()
     `;
     if (updated !== 1) {
       throw new BadRequestException('Password reset is not valid');
     }
+    await this.prisma.$executeRaw`
+      UPDATE user_sessions
+      SET revoked_at = now()
+      WHERE revoked_at IS NULL
+        AND user_id IN (
+          SELECT id FROM user_accounts
+          WHERE password_hash = ${passwordHash}
+            AND password_reset_token_hash IS NULL
+            AND password_changed_at > now() - interval '1 minute'
+        )
+    `;
     return { message: 'Password was reset' };
+  }
+
+  private async recordLogin(
+    userId: string,
+    result: 'success' | 'invalid_credentials' | 'disabled' | 'locked',
+  ): Promise<void> {
+    await this.prisma.userLogin.create({ data: { userId, result } });
   }
 
   private async resetIsOpen(userId: string): Promise<boolean> {

@@ -48,6 +48,8 @@ function rowArbitrary(index: number): fc.Arbitrary<SubscriptionWithPlanCode> {
         maxMembers: pending ? null : value.maxMembers,
         maxStaff: pending ? null : value.maxStaff,
         maxBranches: pending ? null : value.maxBranches,
+        maxStorageBytes: null,
+        billingInterval: 'monthly' as const,
         currentPeriodStart: pending ? null : new Date(value.start),
         currentPeriodEnd: pending ? null : new Date(value.start + value.length),
         startedAt: pending ? null : new Date(value.start),

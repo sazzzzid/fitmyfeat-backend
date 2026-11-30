@@ -5,6 +5,22 @@ const DAY_MS = 86_400_000;
  * When the start day does not exist in that month, the result is the last
  * day of that month (Jan 31 -> Feb 28 or Feb 29).
  */
+export function addUtcMonths(from: Date, months: number): Date {
+  let cursor = from;
+  for (let index = 0; index < months; index += 1) {
+    cursor = addOneMonthUtc(cursor);
+  }
+  return cursor;
+}
+
+export function addBillingInterval(
+  from: Date,
+  interval: 'monthly' | 'quarterly' | 'yearly' | null | undefined,
+): Date {
+  const months = interval === 'yearly' ? 12 : interval === 'quarterly' ? 3 : 1;
+  return addUtcMonths(from, months);
+}
+
 export function addOneMonthUtc(from: Date): Date {
   const nextMonthIndex = from.getUTCMonth() + 1;
   const year = from.getUTCFullYear() + Math.floor(nextMonthIndex / 12);

@@ -197,6 +197,8 @@ describe('AuthService signIn', () => {
   const prisma = {
     userAccount: { findUnique: findUser },
     staffMember: { findUnique: findStaff },
+    userSession: { create: vi.fn(async () => ({ id: 'session-1' })) },
+    userLogin: { create: vi.fn(async () => ({})) },
   };
   const service = new AuthService(
     prisma as unknown as PrismaService,

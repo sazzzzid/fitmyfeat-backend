@@ -5,6 +5,7 @@ import {
   activeGymOwner,
   applyMigrations,
   createGymPlatform,
+  postMember,
   resetPlatform,
   type GymPlatform,
 } from './helpers/gym-platform.js';
@@ -55,10 +56,7 @@ describe('member seat limit', () => {
           });
           const auth = { Authorization: `Bearer ${owner.token}` };
           for (let index = 0; index < existing; index += 1) {
-            const response = await request(server)
-              .post('/members')
-              .set(auth)
-              .send({ fullName: `Member ${index}`, contact: `c${index}` });
+            const response = await postMember(server, owner.token, { fullName: `Member ${index}`, contact: `c${index}` });
             if (maxMembers !== null && index >= maxMembers) {
               expect(response.status).toBe(409);
             } else {
@@ -70,8 +68,8 @@ describe('member seat limit', () => {
 
           if (maxMembers !== null && count === maxMembers) {
             const [first, second] = await Promise.all([
-              request(server).post('/members').set(auth).send({ fullName: 'One', contact: '1' }),
-              request(server).post('/members').set(auth).send({ fullName: 'Two', contact: '2' }),
+              postMember(server, owner.token, { fullName: 'One', contact: '1' }),
+              postMember(server, owner.token, { fullName: 'Two', contact: '2' }),
             ]);
             expect(first.status).toBe(409);
             expect(second.status).toBe(409);
