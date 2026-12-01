@@ -1,23 +1,109 @@
 name: Deploy
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
       - staging
+    paths:
+      - "src/**"
+      - "prisma/**"
+      - "prisma.config.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "nest-cli.json"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
+      - ".swcrc"
+      - ".github/workflows/deploy.yml"
+      - "scripts/**"
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
+  target:
+    runs-on: self-hosted
+    outputs:
+      runner: ${{ steps.platform.outputs.runner }}
+      node: ${{ steps.platform.outputs.node }}
+    steps:
+      - id: platform
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            aarch64|arm64) echo "runner=ubuntu-24.04-arm" >> "$GITHUB_OUTPUT" ;;
+            x86_64) echo "runner=ubuntu-24.04" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unsupported CPU: $(uname -m)" >&2; exit 1 ;;
+          esac
+          echo "node=$(node -p 'process.version.slice(1)')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: target
+    runs-on: ${{ needs.target.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.target.outputs.node }}
+          cache: pnpm
+      - name: Restore installed dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: api-deps-${{ runner.arch }}-node-${{ needs.target.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install when the lockfile changed
+        run: bash scripts/install-if-lockfile-changed.sh
+      - name: Generate Prisma client and compile
+        run: |
+          set -euo pipefail
+          pnpm exec prisma generate
+          pnpm exec tsc --noEmit -p tsconfig.build.json
+          pnpm run build
+      - name: Restore production dependencies
+        uses: actions/cache@v4
+        with:
+          path: out/node_modules
+          key: api-prod-${{ runner.arch }}-node-${{ needs.target.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Pack the production bundle
+        run: |
+          set -euo pipefail
+          mkdir -p out/scripts
+          cp package.json pnpm-lock.yaml prisma.config.ts out/
+          rm -rf out/prisma out/dist
+          cp -a prisma out/prisma
+          cp scripts/install-if-lockfile-changed.sh out/scripts/
+          (
+            cd out
+            bash scripts/install-if-lockfile-changed.sh --prod
+            node node_modules/prisma/build/index.js generate
+          )
+          cp -a dist out/dist
+          test -f out/dist/main.js
+          test -f out/node_modules/prisma/build/index.js
+          test -d out/node_modules/@prisma/adapter-pg
+          tar -C out -czf bundle.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-bundle
+          retention-days: 5
+          path: |
+            bundle.tar.gz
+            scripts/deploy-bundle.sh
+
   deploy:
+    needs: build
     runs-on: self-hosted
     steps:
-      - name: Publish this branch
-        run: |
-          if [ "${GITHUB_REF_NAME}" = "main" ]; then
-            env_file=/home/ssm-user/fitmyfeat-backend/.env
-            if grep -q '^COOKIE_DOMAIN=' "$env_file"; then
-              sed -i 's|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=.fitmyfeat.com|' "$env_file"
-            else
-              printf '\nCOOKIE_DOMAIN=.fitmyfeat.com\n' >> "$env_file"
-            fi
-          fi
-          bash /home/ssm-user/fitmyfeat-backend/scripts/deploy-branch.sh "${GITHUB_REF_NAME}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-bundle
+          path: /tmp/fitmyfeat-api-bundle
+      - name: Migrate and restart
+        run: bash /tmp/fitmyfeat-api-bundle/deploy-bundle.sh "${GITHUB_REF_NAME}" /tmp/fitmyfeat-api-bundle/bundle.tar.gz
