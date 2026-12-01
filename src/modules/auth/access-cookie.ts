@@ -1,13 +1,33 @@
+import type { CookieOptions } from 'express';
+
 export const ACCESS_COOKIE = 'shark.access-token';
 export const ACCESS_TOKEN_MAX_AGE_SECONDS = 60 * 60;
 
-export const ACCESS_COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: true,
-  sameSite: 'lax' as const,
-  path: '/',
-  maxAge: ACCESS_TOKEN_MAX_AGE_SECONDS * 1000,
-};
+export function accessCookieOptions(
+  maxAge = ACCESS_TOKEN_MAX_AGE_SECONDS * 1000,
+): CookieOptions {
+  const options: CookieOptions = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge,
+  };
+  const domain = cookieDomain();
+  if (domain !== undefined) {
+    options.domain = domain;
+  }
+  return options;
+}
+
+function cookieDomain(): string | undefined {
+  const raw = process.env.COOKIE_DOMAIN;
+  if (raw === undefined) {
+    return undefined;
+  }
+  const domain = raw.trim();
+  return domain === '' ? undefined : domain;
+}
 
 export function readAccessCookie(header: string | undefined): string | null {
   if (!header) {

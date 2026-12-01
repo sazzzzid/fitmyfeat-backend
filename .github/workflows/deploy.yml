@@ -11,4 +11,13 @@ jobs:
     runs-on: self-hosted
     steps:
       - name: Publish this branch
-        run: bash /home/ssm-user/fitmyfeat-backend/scripts/deploy-branch.sh "${GITHUB_REF_NAME}"
+        run: |
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            env_file=/home/ssm-user/fitmyfeat-backend/.env
+            if grep -q '^COOKIE_DOMAIN=' "$env_file"; then
+              sed -i 's|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=.fitmyfeat.com|' "$env_file"
+            else
+              printf '\nCOOKIE_DOMAIN=.fitmyfeat.com\n' >> "$env_file"
+            fi
+          fi
+          bash /home/ssm-user/fitmyfeat-backend/scripts/deploy-branch.sh "${GITHUB_REF_NAME}"

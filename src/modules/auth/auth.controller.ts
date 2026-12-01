@@ -4,7 +4,7 @@ import { Authenticated } from '../../common/decorators/authenticated.decorator.j
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
-import { ACCESS_COOKIE, ACCESS_COOKIE_OPTIONS } from './access-cookie.js';
+import { ACCESS_COOKIE, accessCookieOptions } from './access-cookie.js';
 import { AuthService } from './auth.service.js';
 import {
   ForgotPasswordDto,
@@ -32,7 +32,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const body = await this.authService.signIn(dto.email, dto.password);
-    response.cookie(ACCESS_COOKIE, body.accessToken, ACCESS_COOKIE_OPTIONS);
+    response.cookie(ACCESS_COOKIE, body.accessToken, accessCookieOptions());
     return body;
   }
 
@@ -54,7 +54,7 @@ export class AuthController {
   @Post('sign-out')
   @HttpCode(204)
   signOut(@Res({ passthrough: true }) response: Response): void {
-    response.cookie(ACCESS_COOKIE, '', { ...ACCESS_COOKIE_OPTIONS, maxAge: 0 });
+    response.cookie(ACCESS_COOKIE, '', accessCookieOptions(0));
   }
 
   @Get('me')

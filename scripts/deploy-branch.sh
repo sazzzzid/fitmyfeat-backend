@@ -21,6 +21,13 @@ case "$BRANCH" in
 esac
 
 cd "$DIR"
+if [ "$BRANCH" = "main" ]; then
+  if grep -q '^COOKIE_DOMAIN=' "$ENV_FILE"; then
+    sed -i 's|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=.fitmyfeat.com|' "$ENV_FILE"
+  else
+    printf '\nCOOKIE_DOMAIN=.fitmyfeat.com\n' >> "$ENV_FILE"
+  fi
+fi
 git fetch origin "$BRANCH"
 git checkout "$BRANCH"
 git reset --hard "origin/$BRANCH"
