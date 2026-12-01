@@ -106,4 +106,4 @@ jobs:
           name: api-bundle
           path: /tmp/fitmyfeat-api-bundle
       - name: Migrate and restart
-        run: bash /tmp/fitmyfeat-api-bundle/deploy-bundle.sh "${GITHUB_REF_NAME}" /tmp/fitmyfeat-api-bundle/bundle.tar.gz
+        run: bash /tmp/fitmyfeat-api-bundle/scripts/deploy-bundle.sh "${GITHUB_REF_NAME}" /tmp/fitmyfeat-api-bundle/bundle.tar.gz
