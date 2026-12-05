@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   'manage_gym_finance',
   'manage_message_templates',
   'manage_communications',
+  'manage_marketplace',
+  'manage_gym_marketplace',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

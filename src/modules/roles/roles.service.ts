@@ -34,6 +34,10 @@ const LOCKED_PHASE_6_SUPER_ADMIN_PERMISSIONS = new Set<Permission>([
   'manage_message_templates',
 ]);
 
+const LOCKED_MARKETPLACE_SUPER_ADMIN_PERMISSIONS = new Set<Permission>([
+  'manage_marketplace',
+]);
+
 const INVALID_PERMISSION = 'Permission change is not valid';
 const LOCKED_MESSAGE =
   'view_dashboard, manage_users, manage_roles, and review_gyms cannot be disabled on Super_Admin';
@@ -43,6 +47,8 @@ const LOCKED_PHASE_5_MESSAGE =
   'manage_platform_finance cannot be disabled on Super_Admin';
 const LOCKED_PHASE_6_MESSAGE =
   'manage_message_templates cannot be disabled on Super_Admin';
+const LOCKED_MARKETPLACE_MESSAGE =
+  'manage_marketplace cannot be disabled on Super_Admin';
 
 export interface RoleView {
   name: string;
@@ -146,6 +152,13 @@ export class RolesService {
       state === 'disabled'
     ) {
       throw new BadRequestException(LOCKED_PHASE_6_MESSAGE);
+    }
+    if (
+      role.name === ROLE_NAMES.superAdmin &&
+      LOCKED_MARKETPLACE_SUPER_ADMIN_PERMISSIONS.has(permission) &&
+      state === 'disabled'
+    ) {
+      throw new BadRequestException(LOCKED_MARKETPLACE_MESSAGE);
     }
     const permissionRow = await this.prisma.permission.findUnique({
       where: { name: permission },

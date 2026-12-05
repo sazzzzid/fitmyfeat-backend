@@ -23,12 +23,31 @@ describe('PlatformSeedService Phase 4 defaults', () => {
       findMany: async () => [...permissions.values()],
     },
     role: {
-      upsert: async ({ where, create }: { where: { name: string }; create: { name: string } }) => {
-        const row = roles.get(where.name) ?? { id: create.name, name: create.name };
+      findUnique: async ({ where }: { where: { name: string } }) => roles.get(where.name) ?? null,
+      findUniqueOrThrow: async ({ where }: { where: { name: string } }) => {
+        const role = roles.get(where.name);
+        if (!role) {
+          throw new Error(`missing role ${where.name}`);
+        }
+        return role;
+      },
+      create: async ({ data }: { data: { name: string } }) => {
+        const row = { id: data.name, name: data.name };
         roles.set(row.name, row);
         return row;
       },
+      update: async () => ({ id: 'updated', name: 'updated' }),
       findMany: async () => [...roles.values()],
+    },
+    permissionGroup: {
+      findUnique: async () => null,
+      create: async ({ data }: { data: { code: string; name: string } }) => ({
+        id: data.code,
+        ...data,
+      }),
+    },
+    permissionGroupItem: {
+      createMany: async () => ({ count: 0 }),
     },
     rolePermission: {
       createMany: async ({
@@ -109,7 +128,13 @@ describe('PlatformSeedService Phase 4 defaults', () => {
     expect(enabled('Super_Admin', 'manage_message_templates')).toBe(true);
     expect(enabled('Gym_Owner', 'manage_communications')).toBe(true);
     expect(enabled('Super_Admin', 'manage_communications')).toBe(false);
+    expect(enabled('Super_Admin', 'manage_marketplace')).toBe(true);
+    expect(enabled('Gym_Owner', 'manage_marketplace')).toBe(false);
+    expect(enabled('Gym_Owner', 'manage_gym_marketplace')).toBe(true);
+    expect(enabled('Super_Admin', 'manage_gym_marketplace')).toBe(false);
     expect(enabled('Gym_Staff', 'manage_communications')).toBe(false);
+    expect(enabled('Gym_Staff', 'manage_marketplace')).toBe(false);
+    expect(enabled('Gym_Staff', 'manage_gym_marketplace')).toBe(false);
     for (const permission of PERMISSIONS) {
       expect(enabled('Gym_Staff', permission)).toBe(false);
     }

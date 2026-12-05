@@ -49,6 +49,7 @@ export const PLATFORM_ROLE_SEEDS: readonly PlatformRoleSeed[] = [
       'manage_subscriptions',
       'manage_platform_finance',
       'manage_message_templates',
+      'manage_marketplace',
     ],
   },
   {

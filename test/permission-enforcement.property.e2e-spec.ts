@@ -29,6 +29,8 @@ const routes: Record<Permission, { method: 'get' | 'post'; path: string }> = {
   manage_gym_finance: { method: 'get', path: '/gym-finance/income' },
   manage_message_templates: { method: 'get', path: '/message-templates' },
   manage_communications: { method: 'get', path: '/gym-communications/messages' },
+  manage_marketplace: { method: 'get', path: '/marketplace/gyms' },
+  manage_gym_marketplace: { method: 'get', path: '/gym-marketplace' },
 };
 
 describe('permission enforcement', () => {

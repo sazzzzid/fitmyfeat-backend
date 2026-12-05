@@ -2618,3 +2618,497 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 
 Reads require member view. New tickets, feedback, and announcements require member create. Status, resolution, notes, review, trainer messages, and announcement edits require member manage. The gym must be active. A resolved or closed ticket cannot take another note.
 
+---
+
+# 96. Marketplace control and permissions
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-control/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 95 still apply.
+
+## 96.1 This section adds only
+
+- A platform marketplace switch.
+- One marketplace permission row per gym: enabled or disabled, owner product grant, and suspension with a reason.
+- Marketplace eligibility computed from that row, the platform switch, the in-effect subscription snapshot, and gym status. These are not one flag.
+- The add-on is the feature flag `marketplace` on the subscription snapshot that is in effect. Plan edits do not change a snapshot already copied.
+- Allowed product categories.
+- Draft and published products, and reservations with status `reserved`, `paid`, `fulfilled`, or `cancelled`.
+- A history row for every permission change, with actor, time, and reason.
+- The Permission `manage_marketplace`, enabled and locked on Super_Admin.
+- The Permission `manage_gym_marketplace`, enabled on Gym_Owner and disabled on Super_Admin and Gym_Staff. It is not locked.
+- The module `src/modules/marketplace/`.
+
+## 96.2 This section still excludes
+
+- a payment gateway or a public checkout
+- deleting a product, a reservation, or a category
+- staff access to the marketplace
+- any change to Gym_Status or its transitions
+- treating the platform switch, the add-on, and the gym permission as one column
+
+## 96.3 Access
+
+```text
+Marketplace settings, gym eligibility, permission changes, suspension, history, categories
+→ manage_marketplace
+
+Owner marketplace read, categories, products, and reservations
+→ manage_gym_marketplace
+```
+
+The owner is taken from the session. The request body does not select a gym.
+
+New products, publishes, and reservations require the gym to be eligible. Marking an existing reservation paid, fulfilling a paid reservation, and cancelling an existing reservation stay available when new activity is blocked. None of those actions delete a row.
+
+## 96.4 Eligibility
+
+```text
+platform switch enabled
+AND gym marketplace permission enabled
+AND subscription snapshot includes marketplace
+AND gym status is active
+AND owner product permission granted
+AND marketplace is not suspended
+= access allowed
+```
+
+The owner product grant is required for product creation, edits, and publishing. It is not required for a new reservation. A missing gym marketplace row means the gym permission is off and the marketplace is not suspended. Re-enabling updates that row.
+
+The purchased, trial, and complimentary add-on in §97 is a second way to satisfy the add-on condition. The `marketplace` feature flag remains plan-included access.
+
+---
+
+# 97. Marketplace subscription add-on
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-addon/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 96 still apply. This section supersedes the sentence in §96.1 that treats the add-on as only a feature flag.
+
+## 97.1 This section adds only
+
+- One marketplace add-on catalog: monthly, quarterly, and yearly prices in paise, trial days, and an active flag for new customers.
+- A gym add-on subscription: purchased, complimentary, or trial. The price and period are snapshotted. A later catalog price does not change them.
+- Plan-included access remains the `marketplace` flag on the in-effect base subscription snapshot.
+- Owner request, admin assign, mark paid, renew, suspend, reactivate, revoke, complimentary expiry, and trial start.
+- History of those entitlement changes.
+- Marketplace activity stays off unless the base subscription is in effect and marketplace is included, purchased, trialing, or complimentary and still inside its period.
+
+## 97.2 This section still excludes
+
+- a payment gateway
+- a second active add-on for the same gym and period
+- deleting a reservation or a product when the add-on expires or is revoked
+- changing the base plan from this module
+
+## 97.3 Access
+
+Catalog and gym add-on commands require `manage_marketplace`.
+Owner price, validity, request, and trial require `manage_gym_marketplace`.
+An owner request also requires gym status `active`, an in-effect base subscription, an active catalog, and no plan-included marketplace access.
+
+## 97.4 Rules
+
+```text
+base subscription in effect
+AND (plan snapshot includes marketplace
+     OR purchased add-on period is open
+     OR trial period is open
+     OR complimentary grant has not expired)
+= marketplace add-on active
+```
+
+A suspended or revoked add-on is not active. An expired period is computed on read. Renew extends the period and keeps the snapshotted price. Mark paid uses the price stored on the pending request. Complimentary access has no price. Deactivating the catalog blocks a new owner request and does not change a subscription already stored.
+
+---
+
+# 98. Gym seller profile and UPI setup
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-seller-upi/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 97 still apply.
+
+## 98.1 This section adds only
+
+- One seller profile per gym: display name, business name, contact number, address, UPI id, beneficiary name, payment instruction, pickup location, pickup timing, return policy, and grievance contact.
+- A private UPI QR image and a QR test. Payment proofs are stored in a different directory and are not public.
+- Profile status `not_configured`, `pending_setup`, `active`, or `disabled`.
+- UPI instructions copied onto a reservation when it is created with `paymentMethod: "upi"`.
+- A reconciliation case when a UPI reservation is marked paid to a different UPI id.
+- The current gym owner must send `authorize: true` after the gym's owner account changes.
+
+## 98.2 This section still excludes
+
+- Razorpay, Cashfree, or any other payment gateway
+- a UPI PIN, an OTP, or a card or bank-account number
+- changing the instructions already stored on a reservation
+- deleting a payment proof or a reconciliation case
+
+## 98.3 Access
+
+Seller profile, QR, payment proofs, and reconciliation reads use `manage_gym_marketplace`. The owner is the signed-in user.
+
+## 98.4 Rules
+
+A new UPI reservation requires marketplace activity to be allowed and the seller profile to be `active` with a stored QR. Disabling the profile blocks new UPI reservations. An invalid UPI id is rejected. A QR test that finds a different UPI id is rejected until the owner confirms that mismatch. Changing the UPI id, beneficiary, or payment instruction clears the QR test and returns an active profile to `pending_setup`.
+
+The response includes this guidance: use a bank-approved merchant UPI ID or business account, not a personal UPI ID, for commercial collections.
+
+---
+
+# 100. Marketplace inventory
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-inventory/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 99 still apply.
+
+## 100.1 This section adds only
+
+- Stock on hand stays on the product. Reserved quantity is the count of `reserved` and `paid` reservations that still hold a unit.
+- Available stock is stock on hand minus reserved quantity.
+- Append-only stock movements for purchase, correction, hold, confirmation, cancellation, pickup, damaged stock, expired stock, and manual adjustment.
+- Optional stock and availability per gym branch.
+- A 30-minute hold on an unpaid reservation. A paid reservation does not expire. Pickup removes one unit from stock on hand.
+
+## 100.2 This section still excludes
+
+- editing or deleting a stock movement
+- a payment gateway
+- a scheduled job. An expired hold is released on the next stock check or reservation attempt.
+- negative stock, or stock on hand below the reserved quantity
+
+## 100.3 Access
+
+Inventory reads and adjustments require `manage_gym_marketplace`. The gym is the caller's gym.
+
+## 100.4 Rules
+
+A new reservation is rejected when available stock is below 1 or the product is unavailable. The product row is locked for that check. Confirming a held reservation does not require the product to still be available to new buyers. Cancelling a reservation releases the hold and does not increase stock on hand. Pickup decreases stock on hand by 1. A repeated adjustment with the same idempotency key does not apply twice.
+
+---
+
+# 99. Marketplace product catalog
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-catalog/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 98 still apply.
+
+## 99.1 This section adds only
+
+- Product brand, description, gym-unique SKU, regular price, selling price, variants, quantity, availability, and pickup location.
+- Statuses `pending_review`, `approved`, `paused`, `out_of_stock`, `archived`, and `suspended`, in addition to `draft` and `published`.
+- Category `requiresApproval` and `restricted`.
+- Prohibited-word and claim policies.
+- Product reports, document requests, and private product images.
+- A product snapshot on each new reservation: name, SKU, both prices, and image file names.
+
+## 99.2 This section still excludes
+
+- deleting a product
+- a payment gateway
+- changing a reservation's snapshotted product details
+- one global SKU across gyms
+
+## 99.3 Access
+
+Owner catalog changes require `manage_gym_marketplace` and product management to be allowed.
+Category approval, restrictions, policies, reports, document requests, approve, reject, suspend, and reinstate require `manage_marketplace`.
+
+## 99.4 Rules
+
+Selling price is a positive number of paise and cannot exceed the regular price unless `nonDiscounted` is true, in which case the prices are equal. A duplicate SKU in the same gym is rejected. A prohibited phrase in the name, brand, or description is rejected. An archived, paused, suspended, unavailable, or zero-quantity product cannot receive a new reservation. Publishing a product in a category that requires approval moves a draft to `pending_review` until a Super Admin approves it.
+
+---
+
+# 101. Manual UPI payment verification
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-payment-verification/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 100 still apply.
+
+## 101.1 This section adds only
+
+- A manual payment submission for an existing UPI reservation: amount in paise, UTR when the member has one, paid time, payer UPI id, destination UPI id, optional comment, and optional screenshot.
+- Owner review of that submission: the expected advance, the reported amount, the member, the product, the UTR, the screenshot, and earlier attempts.
+- Approval only when the owner records `bankStatus: "credited"`.
+- Rejection with a reason, and an internal note that is not part of the general history text.
+- Mismatch review when the amount is not the advance copied onto the reservation.
+- A reconciliation case when the destination UPI id differs, a second credit is submitted after confirmation, or an approval is corrected.
+- Flags for a repeated UTR and a repeated screenshot. An approved UTR cannot be approved again.
+- Another submission after rejection while the reservation payment deadline is still open.
+- One escalation record when an open review is still unresolved at that deadline.
+- Screenshot reads for the gym owner and for platform marketplace support.
+
+## 101.2 This section still excludes
+
+- a payment gateway, a bank API, or treating a screenshot as confirmation
+- staff access to marketplace payments
+- deleting a proof, a note, an approved payment, or a reconciliation case
+- email, SMS, WhatsApp, push, or a scheduled job. Escalation is the stored row and the escalated flag.
+- changing the advance or the UPI instructions already copied onto the reservation
+
+## 101.3 Access
+
+```text
+Submission, review, note, approval, rejection, and correction
+→ manage_gym_marketplace
+
+Platform review queue, verification read, and screenshot read
+→ manage_marketplace
+```
+
+The gym is the signed-in owner's gym. The request body does not select a gym.
+
+## 101.4 Rules
+
+A submission does not make the reservation paid. Approval requires a credited bank result, the snapshotted advance, the reservation's UPI id, and no other approved use of that UTR. A missing UTR can be reviewed and can be approved only by that credited decision. `pending` stays under review. `failed` is rejected and cannot be approved. The wrong amount becomes `payment_mismatch` and cannot be approved. The wrong destination UPI id opens reconciliation and cannot be approved.
+
+Rejecting a payment does not delete the proof. While the deadline is open, the rejected reservation keeps its stock hold so corrected evidence can be submitted. A repeated idempotency key with the same details returns the original attempt. A repeated key with different details is rejected.
+
+A second credit, or a correction of an approval, adds a reconciliation row and leaves the approved proof in place. Pickup and fulfilment are not reversed. At the payment deadline, an unresolved review is escalated once. It is not approved and the proof is not removed.
+
+---
+
+# 102. Counter pickup and balance payment
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-counter-pickup/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 101 still apply.
+
+## 102.1 This section adds only
+
+- Counter lists for confirmed reservations, reservations awaiting pickup, and completed pickups.
+- Search by reservation number or by the member's name or contact.
+- Balance payment rows, separate from the advance row. Methods are `cash`, `upi`, `card`, and `other`.
+- One or more immutable balance adjustments with a reason. The balance due is the snapshotted remainder plus those adjustments.
+- Handover of a ready reservation. Stock on hand decreases once. A second handover does not decrease it again.
+- An immutable pickup receipt. It is JSON, not a PDF.
+- A return from `ready_for_pickup` to `payment_verified` when the product is not at the counter. Stock does not change.
+- The advance row is written when a UPI payment is approved. Older verified reservations get one advance row from the migration.
+
+## 102.2 This section still excludes
+
+- a payment gateway
+- a pickup OTP, a pickup QR code, and a member app
+- a pickup deadline. A verified or ready reservation does not expire
+- deleting a balance payment, an adjustment, an advance row, or a pickup
+- a PDF or an emailed receipt
+- staff access to the marketplace. Counter actions use `manage_gym_marketplace`
+- blocking handover because a membership is expired or frozen. The receipt reports that status
+- rewriting the reservation branch when the member's branch changes
+
+## 102.3 Access
+
+```text
+Pickup list, search, counter read, balance payment, adjustment, unready, handover, and receipt
+→ manage_gym_marketplace
+```
+
+The gym is the signed-in owner's gym. The request body does not select a gym.
+
+## 102.4 Rules
+
+`payment_verified` or legacy `paid` can become `ready_for_pickup`. Balance payments and adjustments are accepted only while the reservation is `ready_for_pickup`. Handover requires `confirm: true`, a balance paid that equals the balance due, and either the member confirmed or another collector's name. The final amount is the advance plus the balance payments, and that must equal the product total plus the adjustments.
+
+Handover is the only stock decrease for the sale. Cancelling after verification releases the hold and does not delete payment rows. It does not increase stock on hand. A product that is not physically available is returned to `payment_verified` and is not picked up. The same handover idempotency key returns the original receipt. A different key after pickup is rejected.
+
+---
+
+# 103. Product requests, cancellation, and complaints
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-requests-complaints/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 102 still apply.
+
+## 103.1 This section adds only
+
+- A product request for a member of the caller's gym. It stores the product name, brand, description, category label, variant, quantity, optional budget, and optional note.
+- Up to three request images, each a JPG, PNG, or WebP of at most 5 MB. A request can be stored with no image.
+- Request statuses `submitted`, `in_review`, `rejected`, `not_available`, `contact_member`, `quoted`, `product_available`, and `closed`.
+- Internal notes, a content flag, a duplicate close, and a link to a gym product. Linking does not create a reservation or a payment.
+- A cancellation request for an open reservation, with one of the nine reasons. Approval cancels the reservation and releases its stock hold.
+- A refund row when money was received. Statuses are `requested`, `approved`, `refund_pending`, `refunded`, `rejected`, and `failed`.
+- A complaint with one of the ten categories, an optional reservation, up to three images, and notes.
+- Complaint review by a caller with `manage_marketplace`.
+
+## 103.2 This section still excludes
+
+- a member login and a member app
+- a payment gateway or an automatic refund
+- WhatsApp, SMS, email, or push. `contact_member` is a status, not a sent message
+- staff access to the marketplace
+- deleting a request, image, note, cancellation, refund, or complaint
+- a pickup OTP or a change to handover rules
+
+## 103.3 Access
+
+```text
+Product requests, cancellation, refund recording, and gym complaints
+→ manage_gym_marketplace
+
+Complaint investigation, escalation, and resolution
+→ manage_marketplace
+```
+
+The gym is the signed-in owner's gym. The request body does not select a gym.
+
+## 103.4 Rules
+
+A new product request is rejected when the member has left or the member account is not active. The same member and product name on an open request is returned as a possible duplicate, and the new request is still stored. Rejected, unavailable, and closed statuses require a reason. A product link moves the request to `product_available` when that transition is allowed.
+
+A reservation can have one open cancellation. Approving it sets the reservation to `cancelled`. It does not mark a refund as refunded. `refunded` requires `confirmTransfer: true`, a refund time, a method, an amount no greater than the advance plus recorded balance payments, and a transaction reference when the method is `upi`.
+
+A complaint is not resolved without resolution notes. A request, cancellation, or complaint that stays open for 7 days without a status change is marked escalated on the next read. That does not close it and does not send a message.
+
+---
+
+# 104. Marketplace reporting, audit, and notifications
+
+The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-reporting/` (`requirements.md`, `design.md`, and `tasks.md`). Sections 1 to 103 still apply.
+
+## 104.1 This section adds only
+
+- A Super Admin marketplace report.
+- A gym-owner marketplace report that keeps advance, balance collected, outstanding balance, and product sale value separate.
+- Audit reads of marketplace changes, including actor, gym, entity type, entity id, action, old value, new value, reason, and time. Older rows may have a null entity id and null values. The entity type is then derived from the action.
+- In-app notification rows for the owner and for Super Admin. Kinds are product request, reservation, payment proof, payment verified, payment rejected, pickup pending, cancellation requested, refund pending, complaint, stock low, and subscription expiring.
+- New product, product edit, reservation, and inventory adjustment rows store the entity and the old and new values.
+
+## 104.2 This section still excludes
+
+- push, SMS, WhatsApp, and email
+- a scheduled job. A subscription expiring within 7 days is recorded when the notification list is read
+- revenue, commission, or a sum that adds the advance to the sale value
+- a public or unauthenticated member route. Member catalog, reservation, payment, pickup, request, cancellation, and complaint actions stay behind sign-in until a member account exists
+
+## 104.3 Access
+
+```text
+Platform report, audit, and notifications
+→ manage_marketplace
+
+Gym report, audit, and notifications
+→ manage_gym_marketplace
+```
+
+The gym is the signed-in owner's gym.
+
+## 104.4 Rules
+
+Marketplace-enabled gyms are gyms whose marketplace activity is allowed. Subscribers are gyms whose marketplace add-on is active, including plan-included access. Active products are published. Suspended products are suspended. Pending verifications are payments under review, in mismatch, or in reconciliation. Confirmed reservations are `payment_verified` and legacy `paid`. Completed pickups are `picked_up` and legacy `fulfilled`.
+
+The owner money report counts a verified reservation once. The advance is the advance row, or the snapshotted advance when that row is missing. The balance is the sum of balance rows. The sale value is the snapshotted product total. Outstanding balance is the unpaid remainder on a reservation that is verified or ready and not yet picked up. An unpaid reservation is not counted as money received.
+
+A notification for the same gym, audience, kind, and entity is not inserted again while it is unread. Stock low is available units at or below 2. Reading a notification sets `readAt` and does not delete it.
+
+---
+
+# 105. Marketplace architecture mapping
+
+The user confirmed this constraint. The marketplace stays inside this backend. Do not add a second marketplace schema, a second permission set, or a public member API. The proposed names below are the tables that already exist.
+
+## 105.1 Existing tables
+
+| Proposed name | Existing table |
+| --- | --- |
+| MarketplacePlatformConfig | `marketplace_settings` |
+| MarketplaceAddonPlan | `marketplace_addon_catalog` and `marketplace_addon_subscriptions` |
+| GymMarketplaceEntitlement | `marketplace_gyms`, the in-effect subscription snapshot, and the add-on period |
+| GymMarketplaceProfile and MarketplacePaymentProfile | `marketplace_seller_profiles`. UPI id, beneficiary, instruction, and QR are columns on that one row |
+| MarketplaceProduct | `marketplace_products` |
+| MarketplaceProductVariant | `marketplace_products.variants` JSON. The reservation copies `variant_name` and `variant_value` |
+| MarketplaceProductMedia | `marketplace_product_images` |
+| MarketplaceInventory | `marketplace_products.quantity` and `marketplace_branch_stocks` |
+| MarketplaceStockMovement | `marketplace_stock_movements` |
+| MarketplaceReservation and MarketplaceReservationItem | `marketplace_reservations`. One reservation is one product line and a quantity. There is no second item table |
+| MarketplacePaymentSubmission | `marketplace_payment_proofs` |
+| MarketplacePaymentLedger | `marketplace_counter_payments`. Advance and balance rows are append-only |
+| MarketplacePickup | `marketplace_pickups` |
+| MarketplaceProductRequest and MarketplaceProductRequestMedia | `marketplace_product_requests` and `marketplace_product_request_images` |
+| MarketplaceComplaint | `marketplace_complaints` |
+| MarketplaceRefundRecord | `marketplace_refunds` |
+| MarketplaceAuditLog | `marketplace_changes` |
+
+## 105.2 Permissions
+
+The marketplace permissions remain `manage_marketplace` and `manage_gym_marketplace`.
+
+`manage_marketplace` is enabled and locked on Super_Admin. It covers platform settings, entitlements, moderation, complaint investigation, and platform reports.
+
+`manage_gym_marketplace` is enabled on Gym_Owner and disabled on Super_Admin and Gym_Staff. It covers the seller profile, products, inventory, reservations, payment review, pickup, requests, refunds, complaints filed for the gym, and the gym report.
+
+Do not add the permission names in the proposed matrix. Do not grant marketplace access to Gym_Staff. A Gym_Owner query is scoped by the signed-in owner's gym. The request body does not select a gym.
+
+Super Admin can read a gym's payment verification and its screenshot. Super Admin cannot approve, reject, or edit that payment, and cannot act as the gym owner.
+
+## 105.3 Records that stay immutable
+
+Do not edit or delete a verified payment proof, a counter payment, a reservation snapshot, a pickup row, a refund row, or an audit row. A mistake is a new reconciliation, adjustment, or audit row.
+
+Reservation creation, payment approval, pickup, cancellation, and refund recording already run in a database transaction. Stock holds and pickup lock the product row. A client stock check is not the authority.
+
+Payment proofs, request images, complaint images, and refund screenshots stay on private disk and are returned only by an authenticated route. They are not served from `/uploads`. Do not add signed object-storage URLs unless the user asks for that storage change.
+
+---
+
+# 106. Marketplace security and India compliance controls
+
+The user confirmed these engineering controls. They are not a legal opinion, an FSSAI licence, or a tax opinion. A lawyer and a chartered accountant still have to assess the platform before supplement listings or a public launch.
+
+## 106.1 Security
+
+Sign-in rejects a disabled or locked account, and a later request with that account's token is rejected. Marketplace routes require `manage_marketplace` or `manage_gym_marketplace`. A gym owner can read a payment proof only when its gym is the signed-in owner's gym. A modified proof id for another gym is not found.
+
+A reservation does not take a price or a gym id from the client. The price is copied from the product. The gym is the signed-in owner. A product payload cannot move the product to another gym.
+
+The same UTR cannot be approved for two payments. Replaying a pickup with the same idempotency key does not decrease stock again. A cancelled reservation cannot be approved. Creating a product or a reservation is rejected when the platform marketplace switch is off.
+
+Reading a payment proof or a product-request image writes an append-only `payment_proof_read` or `request_image_read` audit row. The row does not contain the file bytes.
+
+## 106.2 Seller disclosure
+
+The quote and the reservation snapshot include the business name, grievance contact, and return policy that were current when the reservation was quoted or created. The product total, advance, and remaining balance stay separate fields. The quote includes this sentence: the screenshot lets the gym compare the claim with its own bank credit, and it is not proof that the payment arrived.
+
+## 106.3 Food products
+
+A product with `foodCompliance: true` cannot be published or reserved until it has a manufacturer, a batch number, an expiry in the future, and an FSSAI licence on the product or on the seller profile. An expired food product is rejected. Medicinal and unsupported health claims stay rejected by the existing phrase list. Super Admin can still suspend a product. This does not mean the platform holds an FSSAI licence.
+
+## 106.4 Complaints and privacy
+
+A complaint stores an acknowledgement due time 48 hours after creation and a resolution due time 30 days after creation. The first note, or the first status after `submitted`, sets `acknowledgedAt`. The read reports whether those times have passed. That is a clock, not a certificate that a grievance officer answered.
+
+FitMyFeat does not collect or hold the member's product payment. The gym is the seller of record in the stored reservation. The subscription add-on is a separate record from the product sale. No TCS is calculated.
+
+Payment proofs are not deleted by a retention job. They are financial evidence. A deletion policy needs a separate legal decision. UPI PINs, passwords, and OTPs are rejected and are not stored.
+
+## 106.5 Lists
+
+Product and reservation lists stay scoped to one gym. They are not given a new default page size, because that would hide rows the current clients already receive. A client may send `limit` only after that query is added. It is not added in this section.
+
+---
+
+# 107. Marketplace launch checklist
+
+The user supplied the 30-row launch checklist and the production acceptance list. Its source of truth is `.kiro/specs/marketplace-launch-checklist/requirements.md`. Sections 1 to 106 still apply. The tests in `src/modules/marketplace/marketplace-launch-checklist.spec.ts` lock the rows below.
+
+## 107.1 Rows that stay as already built
+
+Global disable, one-gym disable, an expired add-on, and a removed owner product grant use the eligibility rules in §96 and §97. The owner grant blocks product management only.
+
+A product is not deleted. A confirmed reservation keeps its price, UPI instructions, return policy, grievance contact, and business name. A later catalog or seller edit does not change that copy. Stock on hand of zero, or available units of zero, blocks a new reservation. The product row is locked so two requests cannot take the last unit. The same idempotency key returns the original reservation or payment attempt.
+
+A screenshot stays under review until the owner records `bankStatus: "credited"`. A repeated approved UTR is refused. The wrong amount is `payment_mismatch`. A second submission during an open review is rejected. An open review at the payment deadline is escalated and is not approved.
+
+Approving a cancellation request creates a refund row at `requested` when money was received. `refunded` still requires `confirmTransfer: true`. The immediate cancel route does not create that refund row. The stored return policy is disclosure text. It is not a rules engine.
+
+Damage uses the complaint category `damaged_product` or the cancellation reason `product_damaged`. An invalid request image is rejected. A repeated product name is a duplicate warning, and the request is still stored. Recall is Super Admin suspend. Suspension blocks new activity and does not delete history. A second handover is rejected. Proof files stay outside `/uploads`.
+
+## 107.2 Rows that are not implemented
+
+```text
+18  Member never picks up
+    A verified or ready reservation does not expire.
+    Do not add a pickup deadline.
+
+24  Owner disabled, staff fulfils
+    Gym_Staff has no marketplace permission.
+    A disabled owner cannot sign in.
+    Do not add staff fulfilment.
+
+28  Payment after the hold expires
+    The reservation becomes expired.
+    No proof is stored and no reconciliation case is opened.
+    Do not turn that expiry into a reconciliation case.
+```
+
+## 107.3 Acceptance gaps
+
+There is no member-facing marketplace API. Legal and compliance launch gates are not cleared by these controls.
+
+
+
+

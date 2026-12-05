@@ -15,6 +15,7 @@ import { classifyEmail } from '../../common/validation/email-address.js';
 import { isAcceptedRegistrationPassword } from '../../common/validation/password.js';
 import { isUniqueViolation } from './prisma-error.js';
 import { PrismaService } from './prisma.service.js';
+import { seedMarketplaceCatalog } from '../../modules/marketplace/marketplace-catalog-seed.js';
 
 const SUPER_ADMIN_ENABLED = new Set<Permission>([
   'view_dashboard',
@@ -25,6 +26,7 @@ const SUPER_ADMIN_ENABLED = new Set<Permission>([
   'manage_subscriptions',
   'manage_platform_finance',
   'manage_message_templates',
+  'manage_marketplace',
 ]);
 
 const GYM_OWNER_ENABLED = new Set<Permission>([
@@ -37,6 +39,7 @@ const GYM_OWNER_ENABLED = new Set<Permission>([
   'manage_staff',
   'manage_gym_finance',
   'manage_communications',
+  'manage_gym_marketplace',
 ]);
 
 @Injectable()
@@ -128,6 +131,7 @@ export class PlatformSeedService implements OnApplicationBootstrap {
 
     await this.seedPermissionGroups();
     await this.seedTemplates();
+    await seedMarketplaceCatalog(this.prisma);
 
     const existingAdmin = await this.prisma.userAccount.findUnique({
       where: { emailKey: email.emailKey },

@@ -82,6 +82,16 @@ model UserAccount {
   articles KnowledgeArticle[]
   recordedFeedback CustomerFeedback[]
   dataAccess PlatformDataAccess[]
+  marketplaceChanges MarketplaceChange[]
+  authorizedSellerProfiles MarketplaceSellerProfile[] @relation("SellerAuthorizer")
+  marketplacePaymentNotes MarketplacePaymentNote[]
+  counterPayments MarketplaceCounterPayment[]
+  counterAdjustments MarketplaceCounterAdjustment[]
+  pickups MarketplacePickup[]
+  productRequestNotes MarketplaceProductRequestNote[]
+  complaintNotes MarketplaceComplaintNote[]
+  recordedCancellations MarketplaceCancellation[]
+  assignedComplaints MarketplaceComplaint[] @relation("ComplaintAssignee")
 
   @@map("user_accounts")
 }
@@ -470,6 +480,24 @@ model Gym {
   tickets          SupportTicket[]
   onboardingSteps  SupportOnboarding[]
   feedback         CustomerFeedback[]
+  marketplace      MarketplaceGym?
+  marketplaceProducts MarketplaceProduct[]
+  marketplaceReservations MarketplaceReservation[]
+  marketplaceChanges MarketplaceChange[]
+  marketplaceAddons MarketplaceAddonSubscription[]
+  sellerProfile MarketplaceSellerProfile?
+  paymentProofs MarketplacePaymentProof[]
+  reconciliations MarketplaceReconciliation[]
+  stockMovements MarketplaceStockMovement[]
+  marketplacePaymentNotes MarketplacePaymentNote[]
+  counterPayments MarketplaceCounterPayment[]
+  counterAdjustments MarketplaceCounterAdjustment[]
+  pickups MarketplacePickup[]
+  productRequests MarketplaceProductRequest[]
+  reservationCancellations MarketplaceCancellation[]
+  marketplaceRefunds MarketplaceRefund[]
+  marketplaceComplaints MarketplaceComplaint[]
+  marketplaceNotifications MarketplaceNotification[]
 
   @@map("gyms")
 }
@@ -512,6 +540,8 @@ model GymBranch {
   isPrimary Boolean  @default(false) @map("is_primary")
   gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Restrict)
   members   Member[]
+  reservations MarketplaceReservation[]
+  branchStocks MarketplaceBranchStock[]
 
   @@index([gymId])
   @@map("gym_branches")
@@ -701,6 +731,10 @@ model Member {
   couponRedemptions CouponRedemption[]
   issues            MemberIssue[]
   feedback          MemberFeedback[]
+  marketplaceReservations MarketplaceReservation[]
+  productRequests MarketplaceProductRequest[]
+  reservationCancellations MarketplaceCancellation[]
+  marketplaceComplaints MarketplaceComplaint[]
 
   @@index([gymId])
   @@index([branchId])
@@ -1460,4 +1494,698 @@ model Message {
 
   @@index([gymId, createdAt])
   @@map("messages")
+}
+
+enum MarketplaceProductStatus {
+  draft
+  pending_review
+  approved
+  published
+  paused
+  out_of_stock
+  archived
+  suspended
+
+  @@map("marketplace_product_status")
+}
+
+enum MarketplaceReservationStatus {
+  reserved
+  paid
+  fulfilled
+  cancelled
+  expired
+  awaiting_payment
+  payment_under_review
+  payment_verified
+  ready_for_pickup
+  picked_up
+  payment_rejected
+  reconciliation_required
+  payment_mismatch
+
+  @@map("marketplace_reservation_status")
+}
+
+model MarketplaceSetting {
+  id             String   @id @db.Text
+  enabled        Boolean  @default(false)
+  advancePercent Int      @default(10) @map("advance_percent")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("marketplace_settings")
+}
+
+model MarketplaceGym {
+  gymId                  String    @id @map("gym_id") @db.Uuid
+  permissionEnabled      Boolean   @default(false) @map("permission_enabled")
+  ownerPermissionGranted Boolean   @default(false) @map("owner_permission_granted")
+  suspendedAt            DateTime? @map("suspended_at") @db.Timestamptz(3)
+  suspensionReason       String?   @map("suspension_reason") @db.Text
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym                    Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@map("marketplace_gyms")
+}
+
+model MarketplaceCategory {
+  id               String               @id @default(uuid()) @db.Uuid
+  name             String               @unique @db.Text
+  isActive         Boolean              @default(true) @map("is_active")
+  requiresApproval Boolean              @default(false) @map("requires_approval")
+  restricted       Boolean              @default(false)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  products         MarketplaceProduct[]
+
+  @@map("marketplace_categories")
+}
+
+model MarketplaceProduct {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  gymId              String                     @map("gym_id") @db.Uuid
+  categoryId         String                     @map("category_id") @db.Uuid
+  name               String                     @db.Text
+  brand              String?                    @db.Text
+  description        String?                    @db.Text
+  sku                String                     @db.Text
+  skuKey             String                     @map("sku_key") @db.Text
+  regularPricePaise  Int                        @default(0) @map("regular_price_paise")
+  sellingPricePaise  Int                        @default(0) @map("selling_price_paise")
+  nonDiscounted      Boolean                    @default(false) @map("non_discounted")
+  quantity           Int                        @default(0)
+  availability       Boolean                    @default(true)
+  pickupLocation     String?                    @map("pickup_location") @db.Text
+  variants           Json                       @default("[]") @db.JsonB
+  foodCompliance     Boolean                    @default(false) @map("food_compliance")
+  manufacturer       String?                    @db.Text
+  batchNumber        String?                    @map("batch_number") @db.Text
+  fssaiLicense       String?                    @map("fssai_license") @db.Text
+  expiryOn           DateTime?                  @map("expiry_on") @db.Timestamptz(3)
+  rejectionReason    String?                    @map("rejection_reason") @db.Text
+  approvedAt         DateTime?                  @map("approved_at") @db.Timestamptz(3)
+  status             MarketplaceProductStatus   @default(draft)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym                Gym                        @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  category           MarketplaceCategory        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  reservations       MarketplaceReservation[]
+  productRequests    MarketplaceProductRequest[]
+  images             MarketplaceProductImage[]
+  reports            MarketplaceProductReport[]
+  documentRequests   MarketplaceProductDocumentRequest[]
+  documents          MarketplaceProductDocument[]
+  branchStocks       MarketplaceBranchStock[]
+  stockMovements     MarketplaceStockMovement[]
+
+  @@unique([gymId, skuKey])
+  @@index([gymId])
+  @@map("marketplace_products")
+}
+
+model MarketplaceReservation {
+  id                   String                         @id @default(uuid()) @db.Uuid
+  gymId                String                         @map("gym_id") @db.Uuid
+  productId            String                         @map("product_id") @db.Uuid
+  status               MarketplaceReservationStatus   @default(reserved)
+  paymentMethod        String                         @default("recorded") @map("payment_method") @db.Text
+  upiId                String?                        @map("upi_id") @db.Text
+  beneficiaryName      String?                        @map("beneficiary_name") @db.Text
+  paymentInstruction   String?                        @map("payment_instruction") @db.Text
+  returnPolicy         String?                        @map("return_policy") @db.Text
+  grievanceContact     String?                        @map("grievance_contact") @db.Text
+  businessName         String?                        @map("business_name") @db.Text
+  qrStoredName         String?                        @map("qr_stored_name") @db.Text
+  productName          String?                        @map("product_name") @db.Text
+  productSku           String?                        @map("product_sku") @db.Text
+  regularPricePaise    Int?                           @map("regular_price_paise")
+  sellingPricePaise    Int?                           @map("selling_price_paise")
+  imageStoredNames     String[]                       @default([]) @map("image_stored_names")
+  branchId             String?                        @map("branch_id") @db.Uuid
+  holdExpiresAt        DateTime?                      @map("hold_expires_at") @db.Timestamptz(3)
+  reservationNumber    String                         @unique @map("reservation_number") @db.Text
+  memberId             String?                        @map("member_id") @db.Uuid
+  quantity             Int                            @default(1)
+  totalPaise           Int                            @default(0) @map("total_paise")
+  advancePercent       Int                            @default(10) @map("advance_percent")
+  advancePaise         Int                            @default(0) @map("advance_paise")
+  remainingPaise       Int                            @default(0) @map("remaining_paise")
+  paymentDeadline      DateTime?                      @map("payment_deadline") @db.Timestamptz(3)
+  termsAcceptedAt      DateTime?                      @map("terms_accepted_at") @db.Timestamptz(3)
+  idempotencyKey       String?                        @map("idempotency_key") @db.Text
+  variantName          String?                        @map("variant_name") @db.Text
+  variantValue         String?                        @map("variant_value") @db.Text
+  paymentEscalatedAt   DateTime?                      @map("payment_escalated_at") @db.Timestamptz(3)
+  createdAt            DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym                  Gym                            @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  product              MarketplaceProduct             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  member               Member?                        @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  paymentProofs        MarketplacePaymentProof[]
+  reconciliations      MarketplaceReconciliation[]
+  paymentNotes         MarketplacePaymentNote[]
+  counterPayments      MarketplaceCounterPayment[]
+  counterAdjustments   MarketplaceCounterAdjustment[]
+  pickup               MarketplacePickup?
+  cancellations        MarketplaceCancellation[]
+  refunds              MarketplaceRefund[]
+  complaints           MarketplaceComplaint[]
+  branch               GymBranch?                     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, idempotencyKey], map: "marketplace_reservations_gym_idempotency_key")
+  @@index([gymId, status])
+  @@map("marketplace_reservations")
+}
+
+model MarketplaceChange {
+  id          String      @id @default(uuid()) @db.Uuid
+  gymId       String?     @map("gym_id") @db.Uuid
+  actorUserId String      @map("actor_user_id") @db.Uuid
+  action      String      @db.Text
+  reason      String      @db.Text
+  entityType  String?     @map("entity_type") @db.Text
+  entityId    String?     @map("entity_id") @db.Text
+  oldValue    Json?       @map("old_value") @db.JsonB
+  newValue    Json?       @map("new_value") @db.JsonB
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  gym         Gym?        @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([gymId, createdAt])
+  @@map("marketplace_changes")
+}
+
+model MarketplaceNotification {
+  id         String    @id @default(uuid()) @db.Uuid
+  gymId      String?   @map("gym_id") @db.Uuid
+  audience   String    @db.Text
+  kind       String    @db.Text
+  entityType String    @map("entity_type") @db.Text
+  entityId   String    @map("entity_id") @db.Text
+  title      String    @db.Text
+  readAt     DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym        Gym?      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@index([audience, createdAt])
+  @@index([gymId, createdAt])
+  @@map("marketplace_notifications")
+}
+
+enum MarketplaceAddonStatus {
+  trialing
+  pending_payment
+  active
+  suspended
+  revoked
+
+  @@map("marketplace_addon_status")
+}
+
+enum MarketplaceAddonSource {
+  purchased
+  complimentary
+  trial
+
+  @@map("marketplace_addon_source")
+}
+
+model MarketplaceAddonCatalog {
+  id                   String                         @id @default(uuid()) @db.Uuid
+  code                 String                         @unique @db.Text
+  monthlyPricePaise    Int                            @map("monthly_price_paise")
+  quarterlyPricePaise  Int                            @map("quarterly_price_paise")
+  yearlyPricePaise     Int                            @map("yearly_price_paise")
+  trialDays            Int                            @default(0) @map("trial_days")
+  isActive             Boolean                        @default(true) @map("is_active")
+  createdAt            DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptions        MarketplaceAddonSubscription[]
+
+  @@map("marketplace_addon_catalog")
+}
+
+model MarketplaceAddonSubscription {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  gymId              String                   @map("gym_id") @db.Uuid
+  catalogId          String                   @map("catalog_id") @db.Uuid
+  source             MarketplaceAddonSource
+  status             MarketplaceAddonStatus
+  billingInterval    BillingInterval?         @map("billing_interval")
+  pricePaise         Int?                     @map("price_paise")
+  currentPeriodStart DateTime?                @map("current_period_start") @db.Timestamptz(3)
+  currentPeriodEnd   DateTime?                @map("current_period_end") @db.Timestamptz(3)
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym                Gym                      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  catalog            MarketplaceAddonCatalog  @relation(fields: [catalogId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId], map: "marketplace_addons_one_pending_per_gym", where: { status: "pending_payment" })
+  @@unique([gymId], map: "marketplace_addons_one_trial_per_gym", where: { status: "trialing" })
+  @@index([gymId, createdAt])
+  @@map("marketplace_addon_subscriptions")
+}
+
+enum MarketplaceSellerStatus {
+  pending_setup
+  active
+  disabled
+
+  @@map("marketplace_seller_status")
+}
+
+model MarketplaceSellerProfile {
+  gymId                 String                   @id @map("gym_id") @db.Uuid
+  status                MarketplaceSellerStatus  @default(pending_setup)
+  sellerDisplayName     String                   @map("seller_display_name") @db.Text
+  businessName          String                   @map("business_name") @db.Text
+  contactNumber         String                   @map("contact_number") @db.Text
+  address               String                   @db.Text
+  upiId                 String                   @map("upi_id") @db.Text
+  beneficiaryName       String                   @map("beneficiary_name") @db.Text
+  paymentInstruction    String                   @map("payment_instruction") @db.Text
+  pickupLocation        String                   @map("pickup_location") @db.Text
+  pickupTiming          String                   @map("pickup_timing") @db.Text
+  returnPolicy          String                   @map("return_policy") @db.Text
+  grievanceContact      String                   @map("grievance_contact") @db.Text
+  fssaiLicense          String?                  @map("fssai_license") @db.Text
+  qrStoredName          String?                  @map("qr_stored_name") @db.Text
+  qrTestedAt            DateTime?                @map("qr_tested_at") @db.Timestamptz(3)
+  qrTestResult          String?                  @map("qr_test_result") @db.Text
+  qrMismatchConfirmed   Boolean                  @default(false) @map("qr_mismatch_confirmed")
+  authorizedOwnerId     String                   @map("authorized_owner_id") @db.Uuid
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym                   Gym                      @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  authorizedOwner       UserAccount              @relation("SellerAuthorizer", fields: [authorizedOwnerId], references: [id], onDelete: Restrict)
+
+  @@map("marketplace_seller_profiles")
+}
+
+model MarketplacePaymentProof {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  gymId                String                 @map("gym_id") @db.Uuid
+  reservationId        String                 @map("reservation_id") @db.Uuid
+  storedName           String?                @map("stored_name") @db.Text
+  contentType          String?                @map("content_type") @db.Text
+  sizeBytes            Int?                   @map("size_bytes")
+  amountPaise          Int?                   @map("amount_paise")
+  utr                  String?                @db.Text
+  utrKey               String?                @map("utr_key") @db.Text
+  paidAt               DateTime?              @map("paid_at") @db.Timestamptz(3)
+  payerUpi             String?                @map("payer_upi") @db.Text
+  paidToUpi            String?                @map("paid_to_upi") @db.Text
+  comment              String?                @db.Text
+  reviewState          String                 @default("under_review") @map("review_state") @db.Text
+  rejectionReason      String?                @map("rejection_reason") @db.Text
+  screenshotSha256     String?                @map("screenshot_sha256") @db.Text
+  duplicateUtr         Boolean                @default(false) @map("duplicate_utr")
+  duplicateScreenshot  Boolean                @default(false) @map("duplicate_screenshot")
+  idempotencyKey       String?                @map("idempotency_key") @db.Text
+  actorUserId          String?                @map("actor_user_id") @db.Uuid
+  attemptNumber        Int                    @default(1) @map("attempt_number")
+  lastBankStatus       String?                @map("last_bank_status") @db.Text
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym                  Gym                    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation          MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  notes                MarketplacePaymentNote[]
+
+  @@unique([gymId, idempotencyKey], map: "marketplace_payment_proofs_gym_idempotency")
+  @@unique([utrKey], map: "marketplace_payment_proofs_approved_utr", where: { reviewState: "approved" })
+  @@index([reservationId])
+  @@index([utrKey])
+  @@index([screenshotSha256])
+  @@map("marketplace_payment_proofs")
+}
+
+model MarketplacePaymentNote {
+  id            String                  @id @default(uuid()) @db.Uuid
+  gymId         String                  @map("gym_id") @db.Uuid
+  reservationId String                  @map("reservation_id") @db.Uuid
+  proofId       String?                 @map("proof_id") @db.Uuid
+  actorUserId   String                  @map("actor_user_id") @db.Uuid
+  body          String                  @db.Text
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym           Gym                     @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation   MarketplaceReservation  @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  proof         MarketplacePaymentProof? @relation(fields: [proofId], references: [id], onDelete: Restrict)
+  actor         UserAccount             @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([reservationId, createdAt])
+  @@map("marketplace_payment_notes")
+}
+
+model MarketplaceReconciliation {
+  id            String                 @id @default(uuid()) @db.Uuid
+  gymId         String                 @map("gym_id") @db.Uuid
+  reservationId String                 @map("reservation_id") @db.Uuid
+  expectedUpi   String                 @map("expected_upi") @db.Text
+  paidToUpi     String                 @map("paid_to_upi") @db.Text
+  status        String                 @default("open") @db.Text
+  kind          String                 @default("wrong_account") @db.Text
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym           Gym                    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation   MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, createdAt])
+  @@map("marketplace_reconciliations")
+}
+
+model MarketplaceCounterPayment {
+  id             String                 @id @default(uuid()) @db.Uuid
+  gymId          String                 @map("gym_id") @db.Uuid
+  reservationId  String                 @map("reservation_id") @db.Uuid
+  kind           String                 @db.Text
+  method         String                 @db.Text
+  amountPaise    Int                    @map("amount_paise")
+  note           String?                @db.Text
+  actorUserId    String                 @map("actor_user_id") @db.Uuid
+  idempotencyKey String?                @map("idempotency_key") @db.Text
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym            Gym                    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation    MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  actor          UserAccount            @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([reservationId], map: "marketplace_counter_payments_one_advance", where: { kind: "advance" })
+  @@unique([gymId, idempotencyKey], map: "marketplace_counter_payments_gym_idempotency")
+  @@index([reservationId, createdAt])
+  @@map("marketplace_counter_payments")
+}
+
+model MarketplaceCounterAdjustment {
+  id            String                 @id @default(uuid()) @db.Uuid
+  gymId         String                 @map("gym_id") @db.Uuid
+  reservationId String                 @map("reservation_id") @db.Uuid
+  amountPaise   Int                    @map("amount_paise")
+  reason        String                 @db.Text
+  actorUserId   String                 @map("actor_user_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  gym           Gym                    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation   MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  actor         UserAccount            @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([reservationId, createdAt])
+  @@map("marketplace_counter_adjustments")
+}
+
+model MarketplacePickup {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  gymId              String                 @map("gym_id") @db.Uuid
+  reservationId      String                 @unique @map("reservation_id") @db.Uuid
+  reservationNumber  String                 @map("reservation_number") @db.Text
+  memberId           String?                @map("member_id") @db.Uuid
+  memberName         String                 @map("member_name") @db.Text
+  memberContact      String                 @map("member_contact") @db.Text
+  membershipStatus   String                 @map("membership_status") @db.Text
+  memberConfirmed    Boolean                @map("member_confirmed")
+  collectorName      String?                @map("collector_name") @db.Text
+  branchId           String?                @map("branch_id") @db.Uuid
+  memberBranchId     String?                @map("member_branch_id") @db.Uuid
+  branchChanged      Boolean                @map("branch_changed")
+  productName        String                 @map("product_name") @db.Text
+  productSku         String?                @map("product_sku") @db.Text
+  quantity           Int
+  totalPaise         Int                    @map("total_paise")
+  advancePaise       Int                    @map("advance_paise")
+  balancePaise       Int                    @map("balance_paise")
+  adjustmentPaise    Int                    @map("adjustment_paise")
+  finalPaise         Int                    @map("final_paise")
+  actorUserId        String                 @map("actor_user_id") @db.Uuid
+  idempotencyKey     String                 @map("idempotency_key") @db.Text
+  pickedUpAt         DateTime               @map("picked_up_at") @db.Timestamptz(3)
+  gym                Gym                    @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation        MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  actor              UserAccount            @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, idempotencyKey], map: "marketplace_pickups_gym_idempotency")
+  @@index([gymId, pickedUpAt])
+  @@map("marketplace_pickups")
+}
+
+model MarketplaceProductRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  gymId           String    @map("gym_id") @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  requestNumber   String    @unique @map("request_number") @db.Text
+  productName     String    @map("product_name") @db.Text
+  productNameKey  String    @map("product_name_key") @db.Text
+  brand           String    @db.Text
+  description     String    @db.Text
+  categoryLabel   String    @map("category_label") @db.Text
+  variantLabel    String    @map("variant_label") @db.Text
+  quantity        Int
+  budgetPaise     Int?      @map("budget_paise")
+  note            String?   @db.Text
+  status          String    @default("submitted") @db.Text
+  productId       String?   @map("product_id") @db.Uuid
+  duplicateOfId   String?   @map("duplicate_of_id") @db.Uuid
+  flaggedAt       DateTime? @map("flagged_at") @db.Timestamptz(3)
+  flagReason      String?   @map("flag_reason") @db.Text
+  escalatedAt     DateTime? @map("escalated_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym             Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  member          Member    @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  product         MarketplaceProduct? @relation(fields: [productId], references: [id], onDelete: Restrict)
+  duplicateOf     MarketplaceProductRequest? @relation("RequestDuplicate", fields: [duplicateOfId], references: [id], onDelete: Restrict)
+  duplicates      MarketplaceProductRequest[] @relation("RequestDuplicate")
+  images          MarketplaceProductRequestImage[]
+  notes           MarketplaceProductRequestNote[]
+
+  @@index([gymId, status])
+  @@index([memberId, productNameKey])
+  @@map("marketplace_product_requests")
+}
+
+model MarketplaceProductRequestImage {
+  id          String                    @id @default(uuid()) @db.Uuid
+  requestId   String                    @map("request_id") @db.Uuid
+  gymId       String                    @map("gym_id") @db.Uuid
+  storedName  String                    @map("stored_name") @db.Text
+  contentType String                    @map("content_type") @db.Text
+  sizeBytes   Int                       @map("size_bytes")
+  createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  request     MarketplaceProductRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@map("marketplace_product_request_images")
+}
+
+model MarketplaceProductRequestNote {
+  id          String                    @id @default(uuid()) @db.Uuid
+  requestId   String                    @map("request_id") @db.Uuid
+  gymId       String                    @map("gym_id") @db.Uuid
+  actorUserId String                    @map("actor_user_id") @db.Uuid
+  body        String                    @db.Text
+  createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  request     MarketplaceProductRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor       UserAccount               @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@map("marketplace_product_request_notes")
+}
+
+model MarketplaceCancellation {
+  id             String    @id @default(uuid()) @db.Uuid
+  gymId          String    @map("gym_id") @db.Uuid
+  reservationId  String    @map("reservation_id") @db.Uuid
+  memberId       String?   @map("member_id") @db.Uuid
+  requestNumber  String    @unique @map("request_number") @db.Text
+  reason         String    @db.Text
+  note           String?   @db.Text
+  status         String    @default("requested") @db.Text
+  escalatedAt    DateTime? @map("escalated_at") @db.Timestamptz(3)
+  actorUserId    String    @map("actor_user_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym            Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  reservation    MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  member         Member?   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  actor          UserAccount @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  refund         MarketplaceRefund?
+
+  @@index([gymId, status])
+  @@index([reservationId])
+  @@map("marketplace_cancellations")
+}
+
+model MarketplaceRefund {
+  id                   String    @id @default(uuid()) @db.Uuid
+  gymId                String    @map("gym_id") @db.Uuid
+  cancellationId       String    @unique @map("cancellation_id") @db.Uuid
+  reservationId        String    @map("reservation_id") @db.Uuid
+  advancePaise         Int       @map("advance_paise")
+  amountPaise          Int       @map("amount_paise")
+  method               String?   @db.Text
+  transactionReference String?   @map("transaction_reference") @db.Text
+  refundedAt           DateTime? @map("refunded_at") @db.Timestamptz(3)
+  note                 String?   @db.Text
+  status               String    @default("requested") @db.Text
+  storedName           String?   @map("stored_name") @db.Text
+  contentType          String?   @map("content_type") @db.Text
+  sizeBytes            Int?      @map("size_bytes")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym                  Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  cancellation         MarketplaceCancellation @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+  reservation          MarketplaceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, status])
+  @@map("marketplace_refunds")
+}
+
+model MarketplaceComplaint {
+  id             String    @id @default(uuid()) @db.Uuid
+  gymId          String    @map("gym_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  reservationId  String?   @map("reservation_id") @db.Uuid
+  ticketNumber   String    @unique @map("ticket_number") @db.Text
+  category       String    @db.Text
+  description    String    @db.Text
+  status         String    @default("submitted") @db.Text
+  assignedUserId String    @map("assigned_user_id") @db.Uuid
+  resolution     String?   @db.Text
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(3)
+  acknowledgementDueAt DateTime? @map("acknowledgement_due_at") @db.Timestamptz(3)
+  resolutionDueAt DateTime? @map("resolution_due_at") @db.Timestamptz(3)
+  escalatedAt    DateTime? @map("escalated_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym            Gym       @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  member         Member    @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  reservation    MarketplaceReservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  assignee       UserAccount @relation("ComplaintAssignee", fields: [assignedUserId], references: [id], onDelete: Restrict)
+  images         MarketplaceComplaintImage[]
+  notes          MarketplaceComplaintNote[]
+
+  @@index([gymId, status])
+  @@map("marketplace_complaints")
+}
+
+model MarketplaceComplaintImage {
+  id          String               @id @default(uuid()) @db.Uuid
+  complaintId String               @map("complaint_id") @db.Uuid
+  gymId       String               @map("gym_id") @db.Uuid
+  storedName  String               @map("stored_name") @db.Text
+  contentType String               @map("content_type") @db.Text
+  sizeBytes   Int                  @map("size_bytes")
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  complaint   MarketplaceComplaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+
+  @@index([complaintId])
+  @@map("marketplace_complaint_images")
+}
+
+model MarketplaceComplaintNote {
+  id          String               @id @default(uuid()) @db.Uuid
+  complaintId String               @map("complaint_id") @db.Uuid
+  gymId       String               @map("gym_id") @db.Uuid
+  actorUserId String               @map("actor_user_id") @db.Uuid
+  body        String               @db.Text
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  complaint   MarketplaceComplaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+  actor       UserAccount          @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([complaintId, createdAt])
+  @@map("marketplace_complaint_notes")
+}
+
+model MarketplaceProductImage {
+  id          String             @id @default(uuid()) @db.Uuid
+  productId   String             @map("product_id") @db.Uuid
+  gymId       String             @map("gym_id") @db.Uuid
+  storedName  String             @map("stored_name") @db.Text
+  contentType String             @map("content_type") @db.Text
+  sizeBytes   Int                @map("size_bytes")
+  sortOrder   Int                @default(0) @map("sort_order")
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  product     MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+  @@map("marketplace_product_images")
+}
+
+model MarketplaceContentPolicy {
+  id        String   @id @default(uuid()) @db.Uuid
+  kind      String   @db.Text
+  phrase    String   @db.Text
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([kind, phrase])
+  @@map("marketplace_content_policies")
+}
+
+model MarketplaceProductReport {
+  id        String             @id @default(uuid()) @db.Uuid
+  productId String             @map("product_id") @db.Uuid
+  gymId     String             @map("gym_id") @db.Uuid
+  reason    String             @db.Text
+  actorUserId String           @map("actor_user_id") @db.Uuid
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  product   MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+  @@map("marketplace_product_reports")
+}
+
+model MarketplaceProductDocumentRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  gymId     String   @map("gym_id") @db.Uuid
+  message   String   @db.Text
+  status    String   @default("open") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  product   MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+  @@map("marketplace_product_document_requests")
+}
+
+model MarketplaceProductDocument {
+  id          String             @id @default(uuid()) @db.Uuid
+  requestId   String?            @map("request_id") @db.Uuid
+  productId   String             @map("product_id") @db.Uuid
+  gymId       String             @map("gym_id") @db.Uuid
+  storedName  String             @map("stored_name") @db.Text
+  contentType String             @map("content_type") @db.Text
+  sizeBytes   Int                @map("size_bytes")
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  product     MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+  @@map("marketplace_product_documents")
+}
+
+model MarketplaceBranchStock {
+  productId   String             @map("product_id") @db.Uuid
+  branchId     String             @map("branch_id") @db.Uuid
+  stockOnHand  Int                @map("stock_on_hand")
+  availability Boolean            @default(true)
+  product      MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  branch       GymBranch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([productId, branchId])
+  @@map("marketplace_branch_stocks")
+}
+
+model MarketplaceStockMovement {
+  id              String             @id @default(uuid()) @db.Uuid
+  gymId           String             @map("gym_id") @db.Uuid
+  productId       String             @map("product_id") @db.Uuid
+  branchId        String?            @map("branch_id") @db.Uuid
+  reservationId   String?            @map("reservation_id") @db.Uuid
+  action          String             @db.Text
+  quantityBefore  Int                @map("quantity_before")
+  quantityAfter   Int                @map("quantity_after")
+  reservedBefore  Int                @map("reserved_before")
+  reservedAfter   Int                @map("reserved_after")
+  reason          String             @db.Text
+  actorUserId     String             @map("actor_user_id") @db.Uuid
+  idempotencyKey  String?            @map("idempotency_key") @db.Text
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  product         MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  gym             Gym                @relation(fields: [gymId], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, idempotencyKey], map: "marketplace_stock_movements_gym_idempotency_key")
+  @@index([productId, createdAt])
+  @@map("marketplace_stock_movements")
 }

@@ -156,6 +156,21 @@ describe('RolesService', () => {
     expect(states.get('manage_members')).toBe(true);
   });
 
+  it('rejects disabling manage_marketplace on Super_Admin', async () => {
+    update.mockClear();
+    await expect(
+      service.setPermission('Super_Admin', 'manage_marketplace', 'disabled'),
+    ).rejects.toThrow('manage_marketplace cannot be disabled on Super_Admin');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('does not lock manage_gym_marketplace on Super_Admin', async () => {
+    await service.setPermission('Super_Admin', 'manage_gym_marketplace', 'disabled');
+    expect(states.get('manage_gym_marketplace')).toBe(false);
+    await service.setPermission('Super_Admin', 'manage_gym_marketplace', 'enabled');
+    expect(states.get('manage_gym_marketplace')).toBe(true);
+  });
+
   it('does not lock manage_staff on Super_Admin', async () => {
     await service.setPermission('Super_Admin', 'manage_staff', 'disabled');
     expect(states.get('manage_staff')).toBe(false);

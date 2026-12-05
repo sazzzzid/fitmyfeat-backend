@@ -15,6 +15,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { LeadsModule } from './modules/leads/leads.module.js';
 import { GymWebsiteModule } from './modules/gym-website/gym-website.module.js';
 import { MarketingModule } from './modules/marketing/marketing.module.js';
+import { MarketplaceModule } from './modules/marketplace/marketplace.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { MemberSupportModule } from './modules/member-support/member-support.module.js';
 import { GymsModule } from './modules/gyms/gyms.module.js';
@@ -57,6 +58,7 @@ import { WebsitesModule } from './modules/websites/websites.module.js';
     LeadsModule,
     GymWebsiteModule,
     MarketingModule,
+    MarketplaceModule,
     ReportsModule,
     MemberSupportModule,
     OrganizationsModule,
