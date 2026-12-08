@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { MarketplaceProduct } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { GYM_NOT_FOUND, parseId, parseReason } from './marketplace-rules.js';
+import { asRecord, GYM_NOT_FOUND, parseId, parseReason } from './marketplace-rules.js';
 import {
   IMAGE_LIMIT,
   MAX_PRODUCT_IMAGES,
@@ -251,9 +251,3 @@ function parsePolicy(body: object): { kind: string; phrase: string } {
   return { kind: record.kind, phrase };
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException('Marketplace values are not valid');
-  }
-  return body as Record<string, unknown>;
-}

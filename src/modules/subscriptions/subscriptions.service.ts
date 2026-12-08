@@ -17,6 +17,7 @@ import {
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { pageBody, searchNeedle } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { GymsService } from '../gyms/gyms.service.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { addBillingInterval, addTrialDays } from './billing-period.js';
@@ -129,7 +130,7 @@ export class SubscriptionsService {
     const gymId = await this.requireActiveGym(ownerId);
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await lockGym(tx, gymId);
+        await lockGymRow(tx, gymId);
         const plan = await findAvailablePlan(tx, code);
         if (plan.trialDays === 0) {
           throw new ConflictException(ERR.noTrial);
@@ -174,7 +175,7 @@ export class SubscriptionsService {
     const code = requirePlanCode(planCode);
     const gymId = await this.requireActiveGym(ownerId);
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const plan = await findAvailablePlan(tx, code);
       const now = new Date();
       const rows = await tx.subscription.findMany({ where: { gymId } });
@@ -209,7 +210,7 @@ export class SubscriptionsService {
       throw new NotFoundException(ERR.subscriptionNotFound);
     }
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, found.gymId);
+      await lockGymRow(tx, found.gymId);
       const row = await tx.subscription.findUnique({
         where: { id },
         include: { plan: true },
@@ -324,10 +325,6 @@ export class SubscriptionsService {
  * Serializes every Subscription write for one Gym. The row is locked, not
  * written, so Phase 1 Gym data stays unchanged.
  */
-async function lockGym(tx: Tx, gymId: string): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "gyms" WHERE "id" = ${gymId}::uuid FOR UPDATE`;
-}
-
 function requirePlanCode(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new BadRequestException(ERR.selectionInvalid);

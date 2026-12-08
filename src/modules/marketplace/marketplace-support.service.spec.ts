@@ -79,6 +79,36 @@ describe('MarketplaceSupportService', () => {
     expect(db.movements).toHaveLength(1);
   });
 
+  it('does not open a refund when the advance was never verified', async () => {
+    db.reservations.get(RESERVATION)!.status = 'awaiting_payment';
+    const created = await service.createCancellation(OWNER, { reservationId: RESERVATION, reason: 'member_changed_mind' });
+    const approved = await service.setCancellationStatus(OWNER, created.id, { status: 'approved' });
+    expect(db.reservations.get(RESERVATION)?.status).toBe('cancelled');
+    expect(approved.refund).toBeNull();
+  });
+
+  it('refunds the advance row and balance payments that were recorded', async () => {
+    db.balances.push(
+      { reservationId: RESERVATION, kind: 'advance', amountPaise: 10000 },
+      { reservationId: RESERVATION, kind: 'balance', amountPaise: 25000 },
+    );
+    db.reservations.get(RESERVATION)!.status = 'ready_for_pickup';
+    const created = await service.createCancellation(OWNER, { reservationId: RESERVATION, reason: 'member_changed_mind' });
+    const approved = await service.setCancellationStatus(OWNER, created.id, { status: 'approved' });
+    expect(approved.refund?.advancePaise).toBe(10000);
+    expect(approved.refund?.amountPaise).toBe(35000);
+  });
+
+  it('does not approve a cancellation after the product was picked up', async () => {
+    const created = await service.createCancellation(OWNER, { reservationId: RESERVATION, reason: 'member_changed_mind' });
+    db.reservations.get(RESERVATION)!.status = 'picked_up';
+    await expect(service.setCancellationStatus(OWNER, created.id, { status: 'approved' })).rejects.toThrow(
+      'Reservation cannot be cancelled',
+    );
+    expect(db.reservations.get(RESERVATION)?.status).toBe('picked_up');
+    expect(db.movements).toHaveLength(0);
+  });
+
   it('does not open a second cancellation and lets support resolve a complaint with notes', async () => {
     const created = await service.createCancellation(OWNER, { reservationId: RESERVATION, reason: 'payment_issue' });
     await expect(service.createCancellation(OWNER, { reservationId: RESERVATION, reason: 'other', note: 'again' })).rejects.toBeInstanceOf(
@@ -157,6 +187,7 @@ function fakeSupport() {
     reservations,
     requests,
     movements,
+    balances,
     $queryRaw: async () => [],
     $transaction: async <T>(callback: (tx: never) => Promise<T>) => callback(db as never),
     gym: {

@@ -11,7 +11,7 @@ import { MembersService } from './members.service.js';
 
 vi.mock('./member-image.js', () => ({
   MEMBER_IMAGE_INVALID: 'Member image must be an image',
-  memberExtension: (file: { size?: number } | undefined) => (file && file.size > 0 ? '.png' : undefined),
+  memberExtension: (file: { size?: number } | undefined) => ((file?.size ?? 0) > 0 ? '.png' : undefined),
   writeMemberImage: async (id: string) => `/uploads/member-images/${id}.png`,
   removeMemberImage: async () => undefined,
 }));
@@ -324,6 +324,7 @@ describe('MembersService', () => {
       tags: [],
       branchId: null,
       attendanceCode: null,
+      imageValue: null,
       createdAt: NOW,
     });
     await expect(createHarness(data).updateMember('owner', OTHER, { fullName: 'Nope' })).rejects.toThrow(

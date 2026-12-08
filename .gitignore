@@ -2,6 +2,7 @@
 /dist
 /out
 /uploads
+/storage
 /node_modules
 /build
 

@@ -2,8 +2,6 @@ import { BadRequestException } from '@nestjs/common';
 import { isValidEmailAddress } from '../../common/validation/email-address.js';
 
 export const WEBSITE_VALUES_INVALID = 'Website values are not valid';
-export const ORGANIZATION_NOT_FOUND = 'Organization was not found';
-export const ORGANIZATION_ARCHIVED = 'Organization is archived';
 export const SAAS_DOMAIN_REQUIRED = 'SaaS domain is not configured';
 export const SUBDOMAIN_REQUIRED = 'Subdomain is not configured';
 export const SUBDOMAIN_ACTIVE = 'Subdomain is active';

@@ -8,6 +8,7 @@ import type { GymWebsite, PlatformWebsite, WebsiteTemplate } from '@prisma/clien
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { isInEffect, pickCurrent } from '../subscriptions/subscription-state.js';
+import { ORGANIZATION_ARCHIVED, ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { DnsLookup } from './dns-lookup.js';
 import {
   CUSTOM_DOMAIN_FLAG,
@@ -16,8 +17,6 @@ import {
   DOMAIN_NOT_VERIFIED,
   DOMAIN_OWNERSHIP_REQUIRED,
   DOMAIN_USED,
-  ORGANIZATION_ARCHIVED,
-  ORGANIZATION_NOT_FOUND,
   SAAS_DOMAIN_REQUIRED,
   SUBDOMAIN_ACTIVE,
   SUBDOMAIN_REQUIRED,

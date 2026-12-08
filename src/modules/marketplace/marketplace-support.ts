@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { parseReason } from './marketplace-rules.js';
+import { asRecord, parseReason } from './marketplace-rules.js';
 
 export const SUPPORT_DETAILS_INVALID = 'Support details are not valid';
 export const SUPPORT_IMAGE_INVALID = 'Image must be a JPG, PNG, or WebP up to 5 MB';
@@ -14,7 +14,6 @@ export const REFUND_AMOUNT_INVALID = 'Refund amount is not valid';
 export const COMPLAINT_STATUS_INVALID = 'Complaint status cannot change that way';
 export const RESOLUTION_REQUIRED = 'Resolution notes are required';
 export const OPEN_CANCELLATION = 'A cancellation is already open for this reservation';
-export const RESERVATION_NOT_CANCELLABLE = 'Reservation cannot be cancelled';
 
 export const MAX_SUPPORT_IMAGES = 3;
 export const ESCALATION_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -117,7 +116,7 @@ export function supportNumber(prefix: 'PRQ' | 'CAN' | 'CMP'): string {
 }
 
 export function parseProductRequest(body: object, memberIdParser: (value: unknown) => string): ProductRequestInput {
-  const record = asRecord(body);
+  const record = asRecord(body, SUPPORT_DETAILS_INVALID);
   const productName = requiredText(record.productName, 1, 120);
   const budget = record.budgetPaise;
   return {
@@ -144,7 +143,7 @@ export function requestTransition(from: string, to: string, reason: string | nul
 }
 
 export function parseCancellation(body: object): { reservationId: string; reason: (typeof CANCELLATION_REASONS)[number]; note: string | null } {
-  const record = asRecord(body);
+  const record = asRecord(body, SUPPORT_DETAILS_INVALID);
   const reason = record.reason;
   if (typeof reason !== 'string' || !CANCELLATION_REASONS.includes(reason as (typeof CANCELLATION_REASONS)[number])) {
     throw new BadRequestException(SUPPORT_DETAILS_INVALID);
@@ -201,7 +200,7 @@ export function parseComplaint(body: object, memberIdParser: (value: unknown) =>
   category: (typeof COMPLAINT_CATEGORIES)[number];
   description: string;
 } {
-  const record = asRecord(body);
+  const record = asRecord(body, SUPPORT_DETAILS_INVALID);
   const category = record.category;
   if (typeof category !== 'string' || !COMPLAINT_CATEGORIES.includes(category as (typeof COMPLAINT_CATEGORIES)[number])) {
     throw new BadRequestException(SUPPORT_DETAILS_INVALID);
@@ -236,7 +235,7 @@ export function imageSlotAvailable(currentCount: number): boolean {
 }
 
 export function parseSupportNote(body: object): string {
-  return requiredText(asRecord(body).note, 1, 500);
+  return requiredText(asRecord(body, SUPPORT_DETAILS_INVALID).note, 1, 500);
 }
 
 export function supportReason(body: object): string {
@@ -244,7 +243,7 @@ export function supportReason(body: object): string {
 }
 
 export function optionalSupportReason(body: object): string | null {
-  const reason = asRecord(body).reason;
+  const reason = asRecord(body, SUPPORT_DETAILS_INVALID).reason;
   if (reason === undefined || reason === null || reason === '') {
     return null;
   }
@@ -285,9 +284,3 @@ function optionalText(value: unknown, max: number): string | null {
   return requiredText(value, 1, max);
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(SUPPORT_DETAILS_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

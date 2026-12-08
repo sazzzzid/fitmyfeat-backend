@@ -269,11 +269,6 @@ export class MemberRecordsService {
     return lines.join('\n');
   }
 
-  async branchHasMembers(branchId: string): Promise<boolean> {
-    const count = await this.prisma.member.count({ where: { branchId } });
-    return count > 0;
-  }
-
   private async present(gymId: string, memberId: string) {
     const member = await this.prisma.member.findFirst({
       where: { id: isUUID(memberId) ? memberId : '00000000-0000-0000-0000-000000000000', gymId },

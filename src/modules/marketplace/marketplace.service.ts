@@ -13,8 +13,6 @@ import type {
 } from '@prisma/client';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { MarketplacePaymentService, assertPaymentServicePresent } from './marketplace-payment.service.js';
-import { MarketplacePickupService } from './marketplace-pickup.service.js';
 import { MarketplaceActivityService } from './marketplace-activity.service.js';
 import { assertFoodListing, PAYMENT_PROOF_PURPOSE } from './marketplace-compliance.js';
 import {
@@ -25,8 +23,15 @@ import {
 import {
   availableUnits,
   holdExpiresAt,
+  nextStockOnHand,
 } from './marketplace-inventory.js';
-import { lockProduct, reservedCount } from './marketplace-inventory.service.js';
+import {
+  branchStocks,
+  lockProduct,
+  lockReservation,
+  reservedCount,
+  STOCK_SET_PER_BRANCH,
+} from './marketplace-inventory.service.js';
 import {
   MEMBER_NOT_FOUND,
   memberCanReserve,
@@ -84,8 +89,6 @@ type Db = Prisma.TransactionClient | PrismaService;
 export class MarketplaceService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly payments?: MarketplacePaymentService,
-    private readonly pickups?: MarketplacePickupService,
     private readonly activity?: MarketplaceActivityService,
   ) {}
 
@@ -394,9 +397,19 @@ export class MarketplaceService {
       const gym = await this.ownedGym(tx, ownerId);
       await this.requireProductManagement(tx, gym);
       const values = parseCatalogPatch(body);
-      const product = await this.requireProduct(tx, gym.id, id);
+      let product = await this.requireProduct(tx, gym.id, id);
       if (product.status === 'archived' || product.status === 'suspended') {
         throw new ConflictException(PRODUCT_CANNOT_PUBLISH);
+      }
+      let reservedForEdit = 0;
+      if (values.quantity !== undefined) {
+        await lockProduct(tx, product.id);
+        product = await this.requireProduct(tx, gym.id, id);
+        if ((await branchStocks(tx, product.id)).length > 0) {
+          throw new ConflictException(STOCK_SET_PER_BRANCH);
+        }
+        reservedForEdit = await reservedCount(tx, product.id, null, new Date());
+        nextStockOnHand(product.quantity, values.quantity - product.quantity, reservedForEdit);
       }
       if (values.categoryId) {
         await this.requireSellableCategory(tx, values.categoryId);
@@ -431,10 +444,11 @@ export class MarketplaceService {
       if (values.quantity === 0 && status === 'published') {
         status = 'out_of_stock';
       }
-      if (values.availability === true && values.quantity !== 0 && status === 'out_of_stock') {
+      if (values.availability === true && (values.quantity ?? product.quantity) > 0 && status === 'out_of_stock') {
         status = 'published';
       }
       const { variants, ...rest } = values;
+      const quantityBefore = product.quantity;
       const updated = await tx.marketplaceProduct.update({
         where: { id: product.id },
         data: {
@@ -444,6 +458,21 @@ export class MarketplaceService {
           ...(status === 'pending_review' ? { approvedAt: null } : {}),
         },
       });
+      if (values.quantity !== undefined && values.quantity !== quantityBefore) {
+        await tx.marketplaceStockMovement.create({
+          data: {
+            gymId: gym.id,
+            productId: product.id,
+            action: 'correction',
+            quantityBefore,
+            quantityAfter: values.quantity,
+            reservedBefore: reservedForEdit,
+            reservedAfter: reservedForEdit,
+            reason: 'Product edit',
+            actorUserId: ownerId,
+          },
+        });
+      }
       await this.activity?.event(tx, {
         actorId: ownerId,
         gymId: gym.id,
@@ -623,6 +652,7 @@ export class MarketplaceService {
         await this.expireHolds(tx, product.id, ownerId, now);
         const reserved = await reservedCount(tx, product.id, null, now);
         this.assertSellable(product, input.quantity, reserved);
+        await this.assertBranchStock(tx, product.id, input.branchId, input.quantity, now);
         await this.assertFood(tx, product, now);
         const variant = selectedVariant(product.variants, input.variant);
         const priced = reservationAmounts(
@@ -712,27 +742,11 @@ export class MarketplaceService {
     }
   }
 
-  async verifyPayment(ownerId: string, reservationId: string, body: object = {}) {
-    return assertPaymentServicePresent(this.payments).approvePayment(ownerId, reservationId, body);
-  }
-
-  async payReservation(ownerId: string, reservationId: string, body: object = {}) {
-    return this.verifyPayment(ownerId, reservationId, body);
-  }
-
-  async rejectPayment(ownerId: string, reservationId: string, body: object) {
-    return assertPaymentServicePresent(this.payments).rejectPayment(ownerId, reservationId, body);
-  }
-
-  async reconcilePayment(ownerId: string, reservationId: string, body: object) {
-    return assertPaymentServicePresent(this.payments).correctPayment(ownerId, reservationId, body);
-  }
-
   async markReady(ownerId: string, reservationId: string) {
     const id = parseId(reservationId);
     return this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       if (reservation.status !== 'payment_verified' && reservation.status !== 'paid') {
         throw new ConflictException(RESERVATION_NOT_READY);
       }
@@ -755,18 +769,11 @@ export class MarketplaceService {
     });
   }
 
-  async fulfilReservation(ownerId: string, reservationId: string, body: object = {}) {
-    if (!this.pickups) {
-      throw new ConflictException('Record the balance payment and confirm handover');
-    }
-    return this.pickups.handover(ownerId, reservationId, body);
-  }
-
   async cancelReservation(ownerId: string, reservationId: string) {
     const id = parseId(reservationId);
     return this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       const cancellable = new Set([
         'reserved',
         'paid',
@@ -808,28 +815,6 @@ export class MarketplaceService {
       });
       await this.record(tx, actorId, id, action, reason);
       return this.adminGym(tx, id);
-    });
-  }
-
-  private async transition(
-    ownerId: string,
-    reservationId: string,
-    from: 'reserved' | 'paid',
-    to: 'paid' | 'fulfilled',
-    blocked: string,
-  ) {
-    const id = parseId(reservationId);
-    return this.prisma.$transaction(async (tx) => {
-      const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
-      if (reservation.status !== from) {
-        throw new ConflictException(blocked);
-      }
-      const updated = await tx.marketplaceReservation.update({
-        where: { id: reservation.id },
-        data: { status: to },
-      });
-      return toReservation(updated);
     });
   }
 
@@ -961,6 +946,24 @@ export class MarketplaceService {
       throw new ConflictException(product.status === 'archived' ? PRODUCT_NOT_SELLABLE : PRODUCT_NOT_PUBLISHED);
     }
     if (product.availability === false || availableUnits(product.quantity, reserved) < quantity) {
+      throw new ConflictException(PRODUCT_OUT_OF_STOCK);
+    }
+  }
+
+  private async assertBranchStock(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    branchId: string,
+    quantity: number,
+    now: Date,
+  ): Promise<void> {
+    const rows = await branchStocks(tx, productId);
+    if (rows.length === 0) {
+      return;
+    }
+    const row = rows.find((item) => item.branchId === branchId);
+    const reserved = await reservedCount(tx, productId, branchId, now);
+    if (!row || !row.availability || availableUnits(row.stockOnHand, reserved) < quantity) {
       throw new ConflictException(PRODUCT_OUT_OF_STOCK);
     }
   }

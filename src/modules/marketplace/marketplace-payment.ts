@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { parseIdempotencyKey } from './marketplace-inventory.js';
 import { PROOF_NOT_ACCEPTED } from './marketplace-reservation.js';
-import { MARKETPLACE_VALUES_INVALID } from './marketplace-rules.js';
+import { asRecord, MARKETPLACE_VALUES_INVALID } from './marketplace-rules.js';
 import { parseUpi } from './marketplace-seller.js';
 
 export const PAYMENT_DETAILS_INVALID = 'Payment details are not valid';
@@ -57,7 +57,7 @@ export function utrKey(utr: string | null): string | null {
 }
 
 export function parsePaymentSubmission(body: object, now: Date): PaymentSubmission {
-  const record = asRecord(body);
+  const record = asRecord(body, PAYMENT_DETAILS_INVALID);
   for (const key of SECRETS) {
     if (record[key] !== undefined) {
       throw new BadRequestException(PAYMENT_DETAILS_INVALID);
@@ -75,7 +75,7 @@ export function parsePaymentSubmission(body: object, now: Date): PaymentSubmissi
 }
 
 export function parseBankStatus(body: object): BankStatus {
-  const value = asRecord(body).bankStatus;
+  const value = asRecord(body, PAYMENT_DETAILS_INVALID).bankStatus;
   if (value === 'credited' || value === 'pending' || value === 'failed') {
     return value;
   }
@@ -83,7 +83,7 @@ export function parseBankStatus(body: object): BankStatus {
 }
 
 export function parsePaymentNote(body: object): string {
-  const value = asRecord(body).note;
+  const value = asRecord(body, PAYMENT_DETAILS_INVALID).note;
   if (typeof value !== 'string') {
     throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
   }
@@ -324,9 +324,3 @@ function parseOptionalKey(value: unknown): string | null {
   }
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(PAYMENT_DETAILS_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

@@ -8,6 +8,8 @@ import type { BillingInterval, Plan, Prisma, Subscription } from '@prisma/client
 import { PLAN_CURRENCY } from '../../common/constants/plan-currency.js';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { lockGymRow } from '../../infrastructure/database/row-locks.js';
+import { ORGANIZATION_ARCHIVED, ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { featuresFrom, isPlanCode } from '../plans/plan-values.js';
 import { addBillingInterval, addTrialDays } from './billing-period.js';
 import { SUBSCRIPTION_ERRORS as ERR } from './subscription-errors.js';
@@ -16,8 +18,6 @@ import { isInEffect, reportedStatus } from './subscription-state.js';
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const ORGANIZATION_NOT_FOUND = 'Organization was not found';
-const ORGANIZATION_ARCHIVED = 'Organization is archived';
 const PLAN_ALREADY_ASSIGNED = 'Plan is already assigned';
 const STATUS_CHANGE_NOT_ALLOWED = 'Subscription status does not allow this change';
 const PERIOD_ENDED = 'Subscription period has ended';
@@ -48,7 +48,7 @@ export class SubscriptionAdminService {
     this.assertGymId(gymId);
     try {
       return await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockActiveGym(tx, gymId);
       const plan = await findAvailablePlan(tx, code);
       const now = new Date();
       const rows = await tx.subscription.findMany({ where: { gymId } });
@@ -100,7 +100,7 @@ export class SubscriptionAdminService {
     const code = readPlanCode(body.planCode);
     this.assertGymId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockActiveGym(tx, gymId);
       const plan = await findAvailablePlan(tx, code);
       const now = new Date();
       const current = await currentSubscription(tx, gymId, now);
@@ -126,7 +126,7 @@ export class SubscriptionAdminService {
   async suspend(gymId: string, actorId?: string) {
     this.assertGymId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockActiveGym(tx, gymId);
       const now = new Date();
       const current = await currentSubscription(tx, gymId, now);
       if (current.status !== 'active' && current.status !== 'trialing') {
@@ -148,7 +148,7 @@ export class SubscriptionAdminService {
   async resume(gymId: string, actorId?: string) {
     this.assertGymId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockActiveGym(tx, gymId);
       const now = new Date();
       const rows = await tx.subscription.findMany({
         where: { gymId, status: 'suspended' },
@@ -240,13 +240,8 @@ function classifyChange(previous: number, next: number): PlanChange {
   return 'switch';
 }
 
-async function lockGym(tx: Tx, gymId: string): Promise<void> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "gyms" WHERE "id" = ${gymId}::uuid FOR UPDATE
-  `;
-  if (rows.length === 0) {
-    throw new NotFoundException(ORGANIZATION_NOT_FOUND);
-  }
+async function lockActiveGym(tx: Tx, gymId: string): Promise<void> {
+  await lockGymRow(tx, gymId);
   const gym = await tx.gym.findUnique({ where: { id: gymId } });
   if (!gym) {
     throw new NotFoundException(ORGANIZATION_NOT_FOUND);

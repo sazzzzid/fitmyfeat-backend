@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { parseIdempotencyKey } from './marketplace-inventory.js';
+import { PRODUCT_PRICE_INVALID } from './marketplace-catalog.js';
 import {
+  asRecord,
   MARKETPLACE_VALUES_INVALID,
   parseId,
   parseReason,
@@ -19,7 +21,6 @@ export const PAYMENT_NOT_RECONCILABLE = 'Payment cannot be reconciled';
 export const RESERVATION_NOT_READY = 'Reservation is not ready for pickup';
 export const PROOF_NOT_ACCEPTED = 'Reservation is not awaiting payment';
 export const ADVANCE_PERCENT_INVALID = 'Advance percentage is not valid';
-export const PRODUCT_PRICE_INVALID = 'Product price is not valid';
 
 export const MAX_RESERVATION_QUANTITY = 100;
 const MAX_INT = 2_147_483_647;
@@ -237,9 +238,3 @@ function validPercent(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100;
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

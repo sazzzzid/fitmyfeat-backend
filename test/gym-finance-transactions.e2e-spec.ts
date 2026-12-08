@@ -50,7 +50,7 @@ describe('GET /gym-finance/transactions', () => {
 
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const list = (token: string, query: Record<string, string | number> = {}) =>
+  const list = (token: string, query: Record<string, string | number | undefined> = {}) =>
     request(server()).get('/gym-finance/transactions').query(query).set(as(token));
 
   async function every(token: string, query: Record<string, string | number>): Promise<Transaction[]> {

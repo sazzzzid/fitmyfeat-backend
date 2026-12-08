@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 import type { MarketplaceCounterPayment, MarketplaceReservation } from '@prisma/client';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { lockProduct, reservedCount } from './marketplace-inventory.service.js';
+import { branchStocks, lockProduct, lockReservation, reservedCount } from './marketplace-inventory.service.js';
 import { MarketplaceActivityService } from './marketplace-activity.service.js';
 import { reportedStatus } from '../members/membership-state.js';
 import {
@@ -44,6 +44,8 @@ import {
 import { RESERVATION_NOT_READY } from './marketplace-reservation.js';
 
 type Db = Prisma.TransactionClient;
+
+const PRODUCT_NOT_AT_COUNTER = 'Product is not available for pickup';
 
 @Injectable()
 export class MarketplacePickupService {
@@ -103,7 +105,7 @@ export class MarketplacePickupService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const gym = await this.ownedGym(tx, ownerId);
-        const reservation = await this.requireReservation(tx, gym.id, id);
+        const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
         if (!canRecordCounterPayment(reservation.status)) {
           throw new ConflictException(RESERVATION_NOT_READY);
         }
@@ -149,7 +151,7 @@ export class MarketplacePickupService {
     const id = parseId(reservationId);
     await this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       if (!canRecordCounterPayment(reservation.status)) {
         throw new ConflictException(RESERVATION_NOT_READY);
       }
@@ -184,7 +186,7 @@ export class MarketplacePickupService {
     const id = parseId(reservationId);
     await this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       if (reservation.status !== 'ready_for_pickup') {
         throw new ConflictException(NOT_READY_FOR_PICKUP);
       }
@@ -204,7 +206,7 @@ export class MarketplacePickupService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const gym = await this.ownedGym(tx, ownerId);
-        const reservation = await this.requireReservation(tx, gym.id, id);
+        const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
         const replay = await tx.marketplacePickup.findFirst({
           where: { gymId: gym.id, idempotencyKey: submitted.idempotencyKey },
         });
@@ -269,9 +271,22 @@ export class MarketplacePickupService {
     }
     const reserved = await reservedCount(tx, product.id, null, now);
     const quantity = reservation.quantity ?? 1;
-    const next = product.quantity - quantity;
+    const branches = await branchStocks(tx, product.id);
+    const branch = branches.find((row) => row.branchId === reservation.branchId);
+    if (branches.length > 0 && (!branch || branch.stockOnHand < quantity)) {
+      throw new ConflictException(PRODUCT_NOT_AT_COUNTER);
+    }
+    const next = branches.length > 0
+      ? branches.reduce((sum, row) => sum + row.stockOnHand, 0) - quantity
+      : product.quantity - quantity;
     if (next < 0 || next < reserved - quantity) {
-      throw new ConflictException('Product is not available for pickup');
+      throw new ConflictException(PRODUCT_NOT_AT_COUNTER);
+    }
+    if (branch) {
+      await tx.marketplaceBranchStock.update({
+        where: { productId_branchId: { productId: product.id, branchId: branch.branchId } },
+        data: { stockOnHand: branch.stockOnHand - quantity },
+      });
     }
     const member = reservation.memberId
       ? await tx.member.findUnique({ where: { id: reservation.memberId }, include: { membership: true } })

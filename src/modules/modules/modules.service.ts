@@ -5,12 +5,11 @@ import {
 } from '@nestjs/common';
 import type { Plan, PlatformModule } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { ORGANIZATION_ARCHIVED, ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { isInEffect, pickCurrent } from '../subscriptions/subscription-state.js';
 import {
   MODULE_EXCEPTION_NOT_FOUND,
   MODULE_NOT_FOUND,
-  ORGANIZATION_ARCHIVED,
-  ORGANIZATION_NOT_FOUND,
   PLAN_NOT_FOUND,
   PLATFORM_MODULES,
   parseException,

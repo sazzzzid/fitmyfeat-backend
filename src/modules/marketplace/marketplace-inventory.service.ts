@@ -11,10 +11,14 @@ import {
   parseStockAction,
   adjustmentDelta,
   reservedUnits,
+  STOCK_BELOW_RESERVED,
+  STOCK_VALUES_INVALID,
 } from './marketplace-inventory.js';
-import { GYM_NOT_FOUND, parseId, parseReason } from './marketplace-rules.js';
+import { asRecord, GYM_NOT_FOUND, parseId, parseReason } from './marketplace-rules.js';
 
 type Db = Prisma.TransactionClient;
+
+const BRANCH_STOCK_NOT_FOUND = 'Branch stock was not found';
 
 @Injectable()
 export class MarketplaceInventoryService {
@@ -98,6 +102,13 @@ export class MarketplaceInventoryService {
           return toMovement(existing);
         }
         const product = await this.requireProduct(tx, gym.id, productId);
+        const branches = await branchStocks(tx, product.id);
+        if (!branchId && branches.length > 0) {
+          throw new ConflictException(STOCK_SET_PER_BRANCH);
+        }
+        if (branchId && !branches.some((row) => row.branchId === branchId)) {
+          throw new NotFoundException(BRANCH_STOCK_NOT_FOUND);
+        }
         const reserved = await reservedCount(tx, product.id, branchId, new Date());
         const current = await stockOnHand(tx, product, branchId);
         const next = nextStockOnHand(current, delta, reserved);
@@ -150,60 +161,81 @@ export class MarketplaceInventoryService {
   async setBranchStock(ownerId: string, productId: string, branchId: string, body: object) {
     const reason = parseReason(body);
     const idempotencyKey = parseIdempotencyKey(readField(body, 'idempotencyKey'));
-    const record = asRecord(body);
+    const record = asRecord(body, STOCK_VALUES_INVALID);
     if (typeof record.stockOnHand !== 'number' || !Number.isInteger(record.stockOnHand) || record.stockOnHand < 0) {
       throw new ConflictException('Stock cannot be negative');
     }
     const availability = record.availability === undefined ? true : record.availability === true;
     const product = parseId(productId);
     const branch = parseId(branchId);
-    return this.prisma.$transaction(async (tx) => {
-      const gym = await this.ownedIn(tx, ownerId);
-      const existing = await tx.marketplaceStockMovement.findUnique({
+    const stockOnHand = record.stockOnHand;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const gym = await this.ownedIn(tx, ownerId);
+        const existing = await tx.marketplaceStockMovement.findUnique({
+          where: { gymId_idempotencyKey: { gymId: gym.id, idempotencyKey } },
+        });
+        if (existing) {
+          return toMovement(existing);
+        }
+        const branchRow = await tx.gymBranch.findFirst({ where: { id: branch, gymId: gym.id } });
+        if (!branchRow) {
+          throw new NotFoundException('Gym branch was not found');
+        }
+        const item = await this.requireProduct(tx, gym.id, product);
+        await lockProduct(tx, item.id);
+        const now = new Date();
+        const reserved = await reservedCount(tx, item.id, branch, now);
+        if (stockOnHand < reserved) {
+          throw new ConflictException(STOCK_BELOW_RESERVED);
+        }
+        const rows = await branchStocks(tx, item.id);
+        const current = rows.find((row) => row.branchId === branch);
+        const total = rows
+          .filter((row) => row.branchId !== branch)
+          .reduce((sum, row) => sum + row.stockOnHand, stockOnHand);
+        if (total < (await reservedCount(tx, item.id, null, now))) {
+          throw new ConflictException(STOCK_BELOW_RESERVED);
+        }
+        await tx.marketplaceBranchStock.upsert({
+          where: { productId_branchId: { productId: product, branchId: branch } },
+          create: { productId: product, branchId: branch, stockOnHand, availability },
+          update: { stockOnHand, availability },
+        });
+        await tx.marketplaceProduct.update({
+          where: { id: product },
+          data: { quantity: total },
+        });
+        const movement = await tx.marketplaceStockMovement.create({
+          data: {
+            gymId: gym.id,
+            productId: product,
+            branchId: branch,
+            action: 'correction',
+            quantityBefore: current?.stockOnHand ?? 0,
+            quantityAfter: stockOnHand,
+            reservedBefore: reserved,
+            reservedAfter: reserved,
+            reason,
+            actorUserId: ownerId,
+            idempotencyKey,
+          },
+        });
+        return toMovement(movement);
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+      const gym = await this.owned(ownerId);
+      const existing = await this.prisma.marketplaceStockMovement.findUnique({
         where: { gymId_idempotencyKey: { gymId: gym.id, idempotencyKey } },
       });
-      if (existing) {
-        return toMovement(existing);
+      if (!existing) {
+        throw error;
       }
-      const branchRow = await tx.gymBranch.findFirst({ where: { id: branch, gymId: gym.id } });
-      if (!branchRow) {
-        throw new NotFoundException('Gym branch was not found');
-      }
-      const item = await this.requireProduct(tx, gym.id, product);
-      const reserved = await reservedCount(tx, item.id, branch, new Date());
-      if ((record.stockOnHand as number) < reserved) {
-        throw new ConflictException('Stock cannot fall below reserved quantity');
-      }
-      const current = await tx.marketplaceBranchStock.findUnique({
-        where: { productId_branchId: { productId: product, branchId: branch } },
-      });
-      await tx.marketplaceBranchStock.upsert({
-        where: { productId_branchId: { productId: product, branchId: branch } },
-        create: { productId: product, branchId: branch, stockOnHand: record.stockOnHand as number, availability },
-        update: { stockOnHand: record.stockOnHand as number, availability },
-      });
-      const rows = await tx.marketplaceBranchStock.findMany({ where: { productId: product } });
-      await tx.marketplaceProduct.update({
-        where: { id: product },
-        data: { quantity: rows.reduce((sum, row) => sum + row.stockOnHand, 0) },
-      });
-      const movement = await tx.marketplaceStockMovement.create({
-        data: {
-          gymId: gym.id,
-          productId: product,
-          branchId: branch,
-          action: 'correction',
-          quantityBefore: current?.stockOnHand ?? 0,
-          quantityAfter: record.stockOnHand as number,
-          reservedBefore: reserved,
-          reservedAfter: reserved,
-          reason,
-          actorUserId: ownerId,
-          idempotencyKey,
-        },
-      });
-      return toMovement(movement);
-    });
+      return toMovement(existing);
+    }
   }
 
   private async owned(ownerId: string) {
@@ -231,8 +263,29 @@ export class MarketplaceInventoryService {
   }
 }
 
+export const STOCK_SET_PER_BRANCH = 'Stock for this product is set per branch';
+
 export async function lockProduct(tx: Db, productId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "marketplace_products" WHERE id = CAST(${productId} AS uuid) FOR UPDATE`;
+}
+
+/**
+ * Locks the product row and then the reservation row, in that order, so every
+ * reservation change is serialized with stock holds on the same product.
+ * Returns the reservation as read after both locks are held.
+ */
+export async function lockReservation<T extends { id: string; productId: string }>(
+  tx: Db,
+  reservation: T,
+): Promise<T> {
+  await lockProduct(tx, reservation.productId);
+  await tx.$queryRaw`SELECT id FROM "marketplace_reservations" WHERE id = CAST(${reservation.id} AS uuid) FOR UPDATE`;
+  const fresh = await tx.marketplaceReservation.findUnique({ where: { id: reservation.id } });
+  return (fresh as T | null) ?? reservation;
+}
+
+export async function branchStocks(tx: Db, productId: string) {
+  return tx.marketplaceBranchStock.findMany({ where: { productId } });
 }
 
 export async function reservedCount(tx: Db, productId: string, branchId: string | null, now: Date): Promise<number> {
@@ -308,7 +361,7 @@ function toMovement(row: {
 }
 
 function readField(body: object, key: string): unknown {
-  return asRecord(body)[key];
+  return asRecord(body, STOCK_VALUES_INVALID)[key];
 }
 
 function optionalId(value: unknown): string | null {
@@ -318,6 +371,3 @@ function optionalId(value: unknown): string | null {
   return parseId(value);
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  return body as Record<string, unknown>;
-}

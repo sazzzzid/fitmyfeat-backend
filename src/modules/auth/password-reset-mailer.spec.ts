@@ -36,10 +36,10 @@ describe('PasswordResetMailer', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('https://api.resend.com/emails');
     expect(init?.method).toBe('POST');
-    expect((init?.headers as Record<string, string>).Authorization).toBe(
+    expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe(
       'Bearer re_test',
     );
-    const body = JSON.parse(String(init?.body));
+    const body = JSON.parse(init?.body as string);
     expect(body.from).toBe('FitMyFeat <noreply@fitmyfeat.com>');
     expect(body.to).toEqual(['owner@gym.test']);
     expect(body.text).toContain(
@@ -62,7 +62,7 @@ describe('PasswordResetMailer', () => {
   });
 
   it('escapes the reset link inside the HTML template', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const mailer = new PasswordResetMailer({
       get: (key: string) =>
@@ -72,7 +72,7 @@ describe('PasswordResetMailer', () => {
       'owner@gym.test',
       'https://app.fitmyfeat.com/reset-password?token=a<b>&c',
     );
-    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string);
     expect(body.html).toContain(
       'href="https://app.fitmyfeat.com/reset-password?token=a&lt;b&gt;&amp;c"',
     );

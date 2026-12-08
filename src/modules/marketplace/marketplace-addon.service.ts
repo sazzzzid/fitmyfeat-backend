@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import type { Gym, MarketplaceAddonCatalog, MarketplaceAddonSubscription } from '@prisma/client';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { subscriptionFacts } from './marketplace-access.js';
 import {
   ADDON_BASE_REQUIRED,
@@ -172,7 +173,7 @@ export class MarketplaceAddonService {
     const reason = parseReason(body);
     const id = parseId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await this.lockGym(tx, id);
+      await lockGymRow(tx, id);
       await this.requireGym(tx, id);
       const pending = (await this.rows(tx, id)).find((row) => row.status === 'pending_payment');
       if (!pending || !pending.billingInterval) {
@@ -196,7 +197,7 @@ export class MarketplaceAddonService {
     const reason = parseReason(body);
     const id = parseId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await this.lockGym(tx, id);
+      await lockGymRow(tx, id);
       await this.requireGym(tx, id);
       const now = new Date();
       const rows = await this.rows(tx, id);
@@ -307,7 +308,7 @@ export class MarketplaceAddonService {
       const gym = ownerId
         ? await this.ownedGym(tx, ownerId)
         : await this.requireGym(tx, parseId(gymId));
-      await this.lockGym(tx, gym.id);
+      await lockGymRow(tx, gym.id);
       const now = new Date();
       const catalog = await this.requireCatalog(tx);
       await this.assertGrant(tx, gym, catalog, owner, now, trial);
@@ -342,7 +343,7 @@ export class MarketplaceAddonService {
     const reason = parseReason(body);
     const id = parseId(gymId);
     return this.prisma.$transaction(async (tx) => {
-      await this.lockGym(tx, id);
+      await lockGymRow(tx, id);
       await this.requireGym(tx, id);
       const now = new Date();
       const target = [...(await this.rows(tx, id))]
@@ -467,10 +468,6 @@ export class MarketplaceAddonService {
       throw new NotFoundException(GYM_NOT_FOUND);
     }
     return gym;
-  }
-
-  private async lockGym(tx: Db, gymId: string): Promise<void> {
-    await tx.$queryRaw`SELECT id FROM "gyms" WHERE id = CAST(${gymId} AS uuid) FOR UPDATE`;
   }
 
   private async record(

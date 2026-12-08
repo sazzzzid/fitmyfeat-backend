@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { asRecord } from './marketplace-rules.js';
 
 export const SELLER_VALUES_INVALID = 'Marketplace seller profile is not valid';
 export const SELLER_NOT_AUTHORIZED = 'Payment profile must be authorized by the current gym owner';
@@ -32,7 +33,7 @@ export interface SellerFields {
 export type QrInspection = 'match' | 'mismatch' | 'unverified';
 
 export function parseSellerFields(body: object): SellerFields & { authorize: boolean } {
-  const record = asRecord(body);
+  const record = asRecord(body, SELLER_VALUES_INVALID);
   for (const key of FORBIDDEN) {
     if (record[key] !== undefined) {
       throw new BadRequestException(SELLER_VALUES_INVALID);
@@ -65,7 +66,7 @@ export function parseUpi(value: unknown): string {
 }
 
 export function parseOptionalUpi(body: object): string | undefined {
-  const value = asRecord(body).paidToUpi;
+  const value = asRecord(body, SELLER_VALUES_INVALID).paidToUpi;
   if (value === undefined) {
     return undefined;
   }
@@ -73,7 +74,7 @@ export function parseOptionalUpi(body: object): string | undefined {
 }
 
 export function parsePaymentMethod(body: object): 'recorded' | 'upi' {
-  const value = asRecord(body).paymentMethod;
+  const value = asRecord(body, SELLER_VALUES_INVALID).paymentMethod;
   if (value === undefined || value === 'recorded') {
     return 'recorded';
   }
@@ -84,7 +85,7 @@ export function parsePaymentMethod(body: object): 'recorded' | 'upi' {
 }
 
 export function parseQrTest(body: object): { confirmScan: boolean; confirmQrMismatch: boolean; authorize: boolean } {
-  const record = asRecord(body);
+  const record = asRecord(body, SELLER_VALUES_INVALID);
   if (record.confirmScan !== true) {
     throw new BadRequestException(SELLER_VALUES_INVALID);
   }
@@ -161,12 +162,6 @@ function parseLicense(value: unknown): string {
   return value.trim().toUpperCase();
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(SELLER_VALUES_INVALID);
-  }
-  return body as Record<string, unknown>;
-}
 
 function safeDecode(value: string): string {
   try {

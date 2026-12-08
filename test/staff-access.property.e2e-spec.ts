@@ -44,7 +44,6 @@ describe('staff route access', () => {
           await allow(platform, plan.id, owner.gymId);
           await allow(platform, plan.id, other.gymId);
           const auth = { Authorization: `Bearer ${owner.token}` };
-          const otherAuth = { Authorization: `Bearer ${other.token}` };
           const member = await postMember(server, owner.token, { fullName: 'Asha Rao', contact: `c-${counter}` }).expect(201);
           const foreign = await postMember(server, other.token, { fullName: 'Other Person', contact: `o-${counter}` }).expect(201);
           const created = await request(server)

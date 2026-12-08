@@ -19,8 +19,6 @@ export interface ActivityEvent {
 
 @Injectable()
 export class MarketplaceActivityService {
-  constructor(private readonly prisma: PrismaService) {}
-
   async event(db: Db, input: ActivityEvent): Promise<void> {
     await db.marketplaceChange.create({
       data: {

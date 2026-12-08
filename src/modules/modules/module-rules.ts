@@ -4,8 +4,6 @@ export const MODULE_VALUES_INVALID = 'Module values are not valid';
 export const MODULE_NOT_FOUND = 'Module was not found';
 export const MODULE_EXCEPTION_NOT_FOUND = 'Module exception was not found';
 export const PLAN_NOT_FOUND = 'Plan was not found';
-export const ORGANIZATION_NOT_FOUND = 'Organization was not found';
-export const ORGANIZATION_ARCHIVED = 'Organization is archived';
 
 const MAX_INT = 2_147_483_647;
 

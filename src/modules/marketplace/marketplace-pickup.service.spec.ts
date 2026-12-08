@@ -154,6 +154,30 @@ describe('MarketplacePickupService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(db.pickups).toHaveLength(1);
   });
+
+  it('takes the handed-over unit from the reservation branch so branch totals stay in step', async () => {
+    db.branchStocks.push(
+      { productId: PRODUCT, branchId: BRANCH, stockOnHand: 2, availability: true },
+      { productId: PRODUCT, branchId: OTHER_BRANCH, stockOnHand: 1, availability: true },
+    );
+    db.reservations.get(RESERVATION)!.status = 'ready_for_pickup';
+    await service.recordBalance(OWNER, RESERVATION, balance(90000, 'cash', 'branch-cash-01'));
+    await service.handover(OWNER, RESERVATION, { confirm: true, memberConfirmed: true, idempotencyKey: 'branch-hand-01' });
+    expect(db.branchStocks.find((row) => row.branchId === BRANCH)?.stockOnHand).toBe(1);
+    expect(db.branchStocks.find((row) => row.branchId === OTHER_BRANCH)?.stockOnHand).toBe(1);
+    expect(db.products.get(PRODUCT)?.quantity).toBe(2);
+  });
+
+  it('does not hand over when the reservation branch has no stock row', async () => {
+    db.branchStocks.push({ productId: PRODUCT, branchId: OTHER_BRANCH, stockOnHand: 3, availability: true });
+    db.reservations.get(RESERVATION)!.status = 'ready_for_pickup';
+    await service.recordBalance(OWNER, RESERVATION, balance(90000, 'cash', 'branch-cash-02'));
+    await expect(
+      service.handover(OWNER, RESERVATION, { confirm: true, memberConfirmed: true, idempotencyKey: 'branch-hand-02' }),
+    ).rejects.toThrow('Product is not available for pickup');
+    expect(db.reservations.get(RESERVATION)?.status).toBe('ready_for_pickup');
+    expect(db.products.get(PRODUCT)?.quantity).toBe(3);
+  });
 });
 
 function balance(amountPaise: number, method: string, idempotencyKey: string) {
@@ -211,11 +235,13 @@ function fakeCounter() {
   const pickups: Array<Record<string, unknown> & { reservationId: string; gymId: string; idempotencyKey: string; memberConfirmed: boolean; collectorName: string | null; pickedUpAt: Date }> = [];
   const movements: Array<Record<string, unknown>> = [];
   const changes: Array<Record<string, unknown>> = [];
+  const branchStocks: Array<{ productId: string; branchId: string; stockOnHand: number; availability: boolean }> = [];
 
   const db = {
     gyms,
     members,
     branches,
+    branchStocks,
     products,
     reservations,
     payments,
@@ -312,6 +338,18 @@ function fakeCounter() {
         return data;
       },
     },
+    marketplaceBranchStock: {
+      findMany: async ({ where }: { where: { productId: string } }) =>
+        branchStocks.filter((row) => row.productId === where.productId),
+      update: async ({ where, data }: { where: { productId_branchId: { productId: string; branchId: string } }; data: { stockOnHand: number } }) => {
+        const row = branchStocks.find(
+          (item) => item.productId === where.productId_branchId.productId && item.branchId === where.productId_branchId.branchId,
+        );
+        if (!row) throw new Error('missing branch stock');
+        Object.assign(row, data);
+        return row;
+      },
+    },
     marketplaceChange: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         changes.push(data);
@@ -322,6 +360,7 @@ function fakeCounter() {
       gyms.clear();
       members.clear();
       branches.clear();
+      branchStocks.length = 0;
       products.clear();
       reservations.clear();
       payments.length = 0;

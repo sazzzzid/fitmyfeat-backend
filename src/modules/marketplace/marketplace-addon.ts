@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BillingInterval } from '@prisma/client';
 import { addBillingInterval, addTrialDays } from '../subscriptions/billing-period.js';
+import { asRecord } from './marketplace-rules.js';
 
 export const ADDON_CODE = 'marketplace';
 export const ADDON_VALUES_INVALID = 'Marketplace add-on values are not valid';
@@ -118,7 +119,7 @@ export function parseAddonInterval(value: unknown): AddonInterval {
 }
 
 export function parseCatalogCreate(body: object): AddonCatalogPrices {
-  const record = asRecord(body);
+  const record = asRecord(body, ADDON_VALUES_INVALID);
   return {
     monthlyPricePaise: parsePaise(record.monthlyPricePaise),
     quarterlyPricePaise: parsePaise(record.quarterlyPricePaise),
@@ -129,7 +130,7 @@ export function parseCatalogCreate(body: object): AddonCatalogPrices {
 }
 
 export function parseCatalogUpdate(body: object): Partial<AddonCatalogPrices> {
-  const record = asRecord(body);
+  const record = asRecord(body, ADDON_VALUES_INVALID);
   const values: Partial<AddonCatalogPrices> = {};
   if (record.monthlyPricePaise !== undefined) {
     values.monthlyPricePaise = parsePaise(record.monthlyPricePaise);
@@ -184,9 +185,3 @@ function parseTrialDays(value: unknown): number {
   return value;
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(ADDON_VALUES_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

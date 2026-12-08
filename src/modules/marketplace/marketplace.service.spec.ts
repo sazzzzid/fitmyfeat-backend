@@ -14,6 +14,11 @@ const OWNER = '33333333-3333-4333-8333-333333333333';
 const OTHER_OWNER = '44444444-4444-4444-8444-444444444444';
 const ACTOR = '55555555-5555-4555-8555-555555555555';
 const CATEGORY = '66666666-6666-4666-8666-666666666666';
+const MEMBER = '77777777-7777-4777-8777-777777777777';
+const OTHER_MEMBER = '78787878-7878-4878-8878-787878787878';
+const BRANCH = '13131313-1313-4313-8313-131313131313';
+const SECOND_BRANCH = '14141414-1414-4414-8414-141414141414';
+const OTHER_BRANCH = '15151515-1515-4515-8515-151515151515';
 
 describe('MarketplaceService', () => {
   const db = fakeDb();
@@ -58,43 +63,43 @@ describe('MarketplaceService', () => {
   it('stops new activity for every gym when the platform switch is off', async () => {
     await entitle(service);
     await entitle(service, OTHER, OTHER_OWNER);
-    const product = await service.createProduct(OWNER, catalogBody('Day pass', OWNER));
-    await service.publishProduct(OWNER, product.id);
-    const reservation = await service.createReservation(OWNER, { productId: product.id });
-    await service.payReservation(OWNER, reservation.id);
+    const product = await publishedProduct(service, OWNER, 'Day pass');
+    const otherProduct = await publishedProduct(service, OTHER_OWNER, 'Towel');
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id));
+    db.reservations.get(reservation.id)!.status = 'payment_verified';
     await service.updateSettings(ACTOR, { enabled: false, reason: 'maintenance' });
 
     await expect(
-      service.createReservation(OTHER_OWNER, { productId: product.id }),
+      service.createReservation(OTHER_OWNER, reservationBody(otherProduct.id, OTHER_MEMBER, OTHER_BRANCH)),
     ).rejects.toThrow('Marketplace activity is not allowed');
     await expect(
-      service.createProduct(OWNER, { name: 'Week pass', categoryId: CATEGORY }),
+      service.createProduct(OWNER, catalogBody('Week pass', OWNER)),
     ).rejects.toThrow('Product management is not allowed');
-    expect(db.products.size).toBe(1);
+    expect(db.products.size).toBe(2);
     expect(db.reservations.size).toBe(1);
 
-    const fulfilled = await service.fulfilReservation(OWNER, reservation.id);
-    expect(fulfilled.status).toBe('fulfilled');
+    const ready = await service.markReady(OWNER, reservation.id);
+    expect(ready.status).toBe('ready_for_pickup');
     expect(db.reservations.size).toBe(1);
-    expect(db.products.size).toBe(1);
+    expect(db.products.size).toBe(2);
   });
 
   it('stops one gym without deleting its reservation or affecting another gym', async () => {
     await entitle(service);
     await entitle(service, OTHER, OTHER_OWNER);
     const mine = await publishedProduct(service, OWNER, 'Shaker');
-    const reservation = await service.createReservation(OWNER, { productId: mine.id });
-    await service.payReservation(OWNER, reservation.id);
+    const reservation = await service.createReservation(OWNER, reservationBody(mine.id));
     await service.disableGym(ACTOR, GYM, { reason: 'review' });
 
     await expect(
-      service.createReservation(OWNER, { productId: mine.id }),
+      service.createReservation(OWNER, reservationBody(mine.id)),
     ).rejects.toBeInstanceOf(ConflictException);
     const otherProduct = await publishedProduct(service, OTHER_OWNER, 'Towel');
-    const otherReservation = await service.createReservation(OTHER_OWNER, {
-      productId: otherProduct.id,
-    });
-    expect(otherReservation.status).toBe('reserved');
+    const otherReservation = await service.createReservation(
+      OTHER_OWNER,
+      reservationBody(otherProduct.id, OTHER_MEMBER, OTHER_BRANCH),
+    );
+    expect(otherReservation.status).toBe('awaiting_payment');
     expect(db.reservations.has(reservation.id)).toBe(true);
     expect(db.products.has(mine.id)).toBe(true);
   });
@@ -115,8 +120,8 @@ describe('MarketplaceService', () => {
   it('blocks new products when the gym is suspended and still allows fulfilment', async () => {
     await entitle(service);
     const product = await publishedProduct(service, OWNER, 'Day pass');
-    const reservation = await service.createReservation(OWNER, { productId: product.id });
-    await service.payReservation(OWNER, reservation.id);
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id));
+    db.reservations.get(reservation.id)!.status = 'payment_verified';
     db.gyms.get(GYM)!.status = 'suspended';
 
     await expect(
@@ -124,8 +129,8 @@ describe('MarketplaceService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     const view = await service.ownerView(OWNER);
     expect(view.fulfilment.reservations).toHaveLength(1);
-    const fulfilled = await service.fulfilReservation(OWNER, reservation.id);
-    expect(fulfilled.status).toBe('fulfilled');
+    const ready = await service.markReady(OWNER, reservation.id);
+    expect(ready.status).toBe('ready_for_pickup');
     expect(db.reservations.size).toBe(1);
   });
 
@@ -140,23 +145,23 @@ describe('MarketplaceService', () => {
     await expect(
       service.createProduct(OWNER, { name: 'New', categoryId: CATEGORY }),
     ).rejects.toThrow('Product management is not allowed');
-    const reservation = await service.createReservation(OWNER, { productId: product.id });
-    expect(reservation.status).toBe('reserved');
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id));
+    expect(reservation.status).toBe('awaiting_payment');
     expect(db.products.get(product.id)?.name).toBe('Day pass');
   });
 
   it('preserves a paid reservation through marketplace suspension and allows cancel', async () => {
     await entitle(service);
     const product = await publishedProduct(service, OWNER, 'Day pass');
-    const reservation = await service.createReservation(OWNER, { productId: product.id });
-    await service.payReservation(OWNER, reservation.id);
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id));
+    db.reservations.get(reservation.id)!.status = 'payment_verified';
     const suspended = await service.suspendGym(ACTOR, GYM, { reason: 'complaint' });
     expect(suspended.suspended).toBe(true);
     expect(suspended.suspensionReason).toBe('complaint');
     expect(suspended.activityAllowed).toBe(false);
 
     await expect(
-      service.createReservation(OWNER, { productId: product.id }),
+      service.createReservation(OWNER, reservationBody(product.id)),
     ).rejects.toBeInstanceOf(ConflictException);
     const view = await service.ownerView(OWNER);
     expect(view.activationStatus).toBe('suspended');
@@ -190,12 +195,60 @@ describe('MarketplaceService', () => {
       throw new Error('missing product');
     }
     stored.quantity = 1;
-    await service.createReservation(OWNER, { productId: product.id });
+    await service.createReservation(OWNER, reservationBody(product.id));
     await expect(
-      service.createReservation(OWNER, { productId: product.id }),
+      service.createReservation(OWNER, reservationBody(product.id)),
     ).rejects.toThrow('Product is out of stock');
     expect(db.reservations.size).toBe(1);
     expect(stored.quantity).toBe(1);
+  });
+
+  it('records a stock correction when a product edit changes quantity and keeps reserved units', async () => {
+    await entitle(service);
+    const product = await publishedProduct(service, OWNER, 'Bands');
+    await service.createReservation(OWNER, reservationBody(product.id, MEMBER, BRANCH, 3));
+    await expect(service.updateProduct(OWNER, product.id, { quantity: 2 })).rejects.toThrow(
+      'Stock cannot fall below reserved quantity',
+    );
+    expect(db.products.get(product.id)?.quantity).toBe(10);
+    const updated = await service.updateProduct(OWNER, product.id, { quantity: 6 });
+    expect(updated.quantity).toBe(6);
+    expect(db.movements.filter((row) => row.action === 'correction')).toEqual([
+      expect.objectContaining({ quantityBefore: 10, quantityAfter: 6, reservedBefore: 3, reservedAfter: 3 }),
+    ]);
+  });
+
+  it('refuses a product-level quantity edit when stock is kept per branch', async () => {
+    await entitle(service);
+    const product = await publishedProduct(service, OWNER, 'Bands');
+    db.branchStocks.push({ productId: product.id, branchId: BRANCH, stockOnHand: 10, availability: true });
+    await expect(service.updateProduct(OWNER, product.id, { quantity: 4 })).rejects.toThrow(
+      'Stock for this product is set per branch',
+    );
+    expect(db.products.get(product.id)?.quantity).toBe(10);
+  });
+
+  it('does not republish an out-of-stock product that has no units', async () => {
+    await entitle(service);
+    const product = await publishedProduct(service, OWNER, 'Bands');
+    const empty = await service.updateProduct(OWNER, product.id, { quantity: 0 });
+    expect(empty.status).toBe('out_of_stock');
+    const stillEmpty = await service.updateProduct(OWNER, product.id, { availability: true });
+    expect(stillEmpty.status).toBe('out_of_stock');
+  });
+
+  it('checks the reservation branch when the product is stocked per branch', async () => {
+    await entitle(service);
+    const product = await publishedProduct(service, OWNER, 'Bands');
+    db.branchStocks.push({ productId: product.id, branchId: BRANCH, stockOnHand: 1, availability: true });
+    await expect(
+      service.createReservation(OWNER, reservationBody(product.id, MEMBER, BRANCH, 2)),
+    ).rejects.toThrow('Product is out of stock');
+    await expect(
+      service.createReservation(OWNER, reservationBody(product.id, MEMBER, SECOND_BRANCH)),
+    ).rejects.toThrow('Product is out of stock');
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id, MEMBER, BRANCH));
+    expect(reservation.branchId).toBe(BRANCH);
   });
 
   it('keeps an existing reservation when the purchased add-on period has ended', async () => {
@@ -208,15 +261,15 @@ describe('MarketplaceService', () => {
       currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
     });
     const product = await publishedProduct(service, OWNER, 'Day pass');
-    const reservation = await service.createReservation(OWNER, { productId: product.id });
-    await service.payReservation(OWNER, reservation.id);
+    const reservation = await service.createReservation(OWNER, reservationBody(product.id));
+    db.reservations.get(reservation.id)!.status = 'payment_verified';
     db.addonRows[0]!.currentPeriodEnd = new Date('2000-01-01T00:00:00.000Z');
 
     await expect(
-      service.createReservation(OWNER, { productId: product.id }),
+      service.createReservation(OWNER, reservationBody(product.id)),
     ).rejects.toThrow('Marketplace activity is not allowed');
-    const fulfilled = await service.fulfilReservation(OWNER, reservation.id);
-    expect(fulfilled.status).toBe('fulfilled');
+    const ready = await service.markReady(OWNER, reservation.id);
+    expect(ready.status).toBe('ready_for_pickup');
     expect(db.reservations.size).toBe(1);
     expect(db.products.size).toBe(1);
   });
@@ -224,15 +277,8 @@ describe('MarketplaceService', () => {
   it('keeps the UPI instructions that were copied onto a reservation', async () => {
     await entitle(service);
     const product = await publishedProduct(service, OWNER, 'Day pass');
-    db.setSeller({
-      status: 'active',
-      upiId: 'gym@okbank',
-      beneficiaryName: 'Iron Works',
-      paymentInstruction: 'Pay the gym',
-      qrStoredName: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png',
-    });
     const created = await service.createReservation(OWNER, {
-      productId: product.id,
+      ...reservationBody(product.id),
       paymentMethod: 'upi',
     });
     expect(created.upiId).toBe('gym@okbank');
@@ -244,17 +290,12 @@ describe('MarketplaceService', () => {
       paymentInstruction: 'New instruction',
       qrStoredName: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.png',
     });
-    expect(created.upiId).toBe('gym@okbank');
-    expect(created.paymentInstruction).toBe('Pay the gym');
-    const paid = await service.payReservation(OWNER, created.id, { paidToUpi: 'old@okbank' });
-    expect(paid.upiId).toBe('gym@okbank');
-    expect(paid.reconciliations[0]?.id).toEqual(expect.any(String));
-    expect(db.reconciliations).toHaveLength(1);
-    expect(db.reservations.size).toBe(1);
-    const stored = [...db.reservations.values()][0] as { sellingPricePaise?: number } | undefined;
+    const stored = db.reservations.get(created.id) as { upiId?: string; paymentInstruction?: string; sellingPricePaise?: number } | undefined;
+    expect(stored?.upiId).toBe('gym@okbank');
+    expect(stored?.paymentInstruction).toBe('Pay the gym');
     expect(stored?.sellingPricePaise).toBe(9000);
     await service.updateProduct(OWNER, product.id, { sellingPricePaise: 7000, regularPricePaise: 10000 });
-    expect(([...db.reservations.values()][0] as { sellingPricePaise?: number } | undefined)?.sellingPricePaise).toBe(9000);
+    expect(stored?.sellingPricePaise).toBe(9000);
     db.setSeller({
       status: 'disabled',
       upiId: 'new@okbank',
@@ -263,8 +304,8 @@ describe('MarketplaceService', () => {
       qrStoredName: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.png',
     });
     await expect(
-      service.createReservation(OWNER, { productId: product.id, paymentMethod: 'upi' }),
-    ).rejects.toThrow('UPI reservations require an active payment profile');
+      service.createReservation(OWNER, { ...reservationBody(product.id), paymentMethod: 'upi' }),
+    ).rejects.toThrow('Payment profile is not active');
   });
 
   it('returns 404 for an unknown gym and does not write history', async () => {
@@ -288,6 +329,25 @@ async function entitle(
     gymName: gymId === GYM ? 'Iron Works' : 'Other Gym',
   });
   db.users.set(ACTOR, { email: 'admin@gym.test' });
+  db.members.set(gymId === GYM ? MEMBER : OTHER_MEMBER, {
+    id: gymId === GYM ? MEMBER : OTHER_MEMBER,
+    gymId,
+    accountStatus: 'active',
+    leftAt: null,
+  });
+  if (gymId === GYM) {
+    db.branches.set(BRANCH, { id: BRANCH, gymId });
+    db.branches.set(SECOND_BRANCH, { id: SECOND_BRANCH, gymId });
+  } else {
+    db.branches.set(OTHER_BRANCH, { id: OTHER_BRANCH, gymId });
+  }
+  db.setSeller({
+    status: 'active',
+    upiId: 'gym@okbank',
+    beneficiaryName: 'Iron Works',
+    paymentInstruction: 'Pay the gym',
+    qrStoredName: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png',
+  });
   if (!db.categories.has(CATEGORY)) {
     db.categories.set(CATEGORY, {
       id: CATEGORY,
@@ -321,6 +381,17 @@ async function publishedProduct(
 ) {
   const product = await service.createProduct(ownerId, catalogBody(name, ownerId));
   return service.publishProduct(ownerId, product.id);
+}
+
+function reservationBody(productId: string, memberId = MEMBER, branchId = BRANCH, quantity = 1) {
+  return {
+    productId,
+    memberId,
+    branchId,
+    quantity,
+    confirmTerms: true,
+    idempotencyKey: randomUUID(),
+  };
 }
 
 function catalogBody(name: string, ownerId: string) {
@@ -375,6 +446,7 @@ function fakeDb() {
       categoryId: string;
       name: string;
       status: 'draft' | 'published';
+      quantity?: number;
       createdAt: Date;
       updatedAt: Date;
     }
@@ -385,11 +457,15 @@ function fakeDb() {
       id: string;
       gymId: string;
       productId: string;
-      status: 'reserved' | 'paid' | 'fulfilled' | 'cancelled';
+      status: string;
       createdAt: Date;
       updatedAt: Date;
     }
   >();
+  const members = new Map<string, { id: string; gymId: string; accountStatus: string; leftAt: Date | null }>();
+  const branches = new Map<string, { id: string; gymId: string }>();
+  const branchStocks: Array<{ productId: string; branchId: string; stockOnHand: number; availability: boolean }> = [];
+  const movements: Array<Record<string, unknown>> = [];
   const changes: Change[] = [];
   const subscriptions: Array<Record<string, unknown> & { gymId: string; currentPeriodEnd: Date }> = [];
   const addonRows: AddonAccessRow[] = [];
@@ -414,6 +490,13 @@ function fakeDb() {
     subscriptions: typeof subscriptions;
     addonRows: AddonAccessRow[];
     users: typeof users;
+    members: typeof members;
+    branches: typeof branches;
+    branchStocks: typeof branchStocks;
+    movements: typeof movements;
+    member: { findUnique: (args: { where: { id: string } }) => Promise<unknown> };
+    gymBranch: { findFirst: (args: { where: { id: string; gymId: string } }) => Promise<unknown> };
+    marketplaceBranchStock: { findMany: (args: { where: { productId: string } }) => Promise<typeof branchStocks> };
     marketplaceProductImage: { findMany: () => Promise<unknown[]> };
     marketplaceContentPolicy: { findMany: () => Promise<Array<{ phrase: string }>> };
     marketplaceStockMovement: { create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }> };
@@ -490,6 +573,23 @@ function fakeDb() {
       seller = value;
     },
     users,
+    members,
+    branches,
+    branchStocks,
+    movements,
+    member: {
+      findUnique: async ({ where }: { where: { id: string } }) => members.get(where.id) ?? null,
+    },
+    gymBranch: {
+      findFirst: async ({ where }: { where: { id: string; gymId: string } }) => {
+        const branch = branches.get(where.id);
+        return branch && branch.gymId === where.gymId ? branch : null;
+      },
+    },
+    marketplaceBranchStock: {
+      findMany: async ({ where }: { where: { productId: string } }) =>
+        branchStocks.filter((row) => row.productId === where.productId),
+    },
     marketplaceProductImage: {
       findMany: async () => [],
     },
@@ -497,7 +597,10 @@ function fakeDb() {
       findMany: async () => [],
     },
     marketplaceStockMovement: {
-      create: async ({ data }: { data: { id?: string } }) => ({ id: data.id ?? 'movement', ...data, createdAt: new Date() }),
+      create: async ({ data }: { data: Record<string, unknown> & { id?: string } }) => {
+        movements.push(data);
+        return { id: data.id ?? 'movement', ...data, createdAt: new Date() };
+      },
     },
     $queryRaw: async () => [],
     marketplaceSetting: {
@@ -661,7 +764,7 @@ function fakeDb() {
       findMany: async ({
         where,
       }: {
-        where?: { gymId?: string; productId?: string; status?: string | { in?: string[] } };
+        where?: { gymId?: string; productId?: string; status?: string | { in?: string[]; notIn?: string[] } };
       } = {}) =>
         [...reservations.values()].filter((row) => {
           if (where?.gymId && row.gymId !== where.gymId) {
@@ -674,6 +777,9 @@ function fakeDb() {
             return false;
           }
           if (where?.status && typeof where.status === 'object' && where.status.in && !where.status.in.includes(row.status)) {
+            return false;
+          }
+          if (where?.status && typeof where.status === 'object' && where.status.notIn?.includes(row.status)) {
             return false;
           }
           return true;
@@ -739,6 +845,10 @@ function fakeDb() {
       categories.clear();
       products.clear();
       reservations.clear();
+      members.clear();
+      branches.clear();
+      branchStocks.length = 0;
+      movements.length = 0;
       changes.length = 0;
       subscriptions.length = 0;
       addonRows.length = 0;

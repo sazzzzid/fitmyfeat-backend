@@ -11,7 +11,6 @@ export const PRODUCT_ALREADY_PUBLISHED = 'Product is already published';
 export const RESERVATION_NOT_FOUND = 'Marketplace reservation was not found';
 export const ACTIVITY_BLOCKED = 'Marketplace activity is not allowed';
 export const PRODUCTS_BLOCKED = 'Product management is not allowed';
-export const RESERVATION_NOT_PAYABLE = 'Reservation cannot be marked paid';
 export const RESERVATION_NOT_FULFILLABLE = 'Reservation cannot be fulfilled';
 export const RESERVATION_NOT_CANCELLABLE = 'Reservation cannot be cancelled';
 
@@ -44,14 +43,6 @@ export function parseReason(body: object): string {
     throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
   }
   return trimmed;
-}
-
-export function parseEnabled(body: object): { enabled: boolean; reason: string } {
-  const record = asRecord(body);
-  if (typeof record.enabled !== 'boolean') {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
-  }
-  return { enabled: record.enabled, reason: parseReason(body) };
 }
 
 export function parseCategoryName(body: object): {
@@ -87,33 +78,6 @@ export function parseNewCategory(body: object): string {
   return name;
 }
 
-export function parseProductWrite(body: object): { name?: string; categoryId?: string } {
-  const record = asRecord(body);
-  const name = record.name === undefined ? undefined : parseName(record.name, 120);
-  const categoryId =
-    record.categoryId === undefined ? undefined : parseId(record.categoryId);
-  if (name === undefined && categoryId === undefined) {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
-  }
-  return {
-    ...(name !== undefined ? { name } : {}),
-    ...(categoryId !== undefined ? { categoryId } : {}),
-  };
-}
-
-export function parseNewProduct(body: object): { name: string; categoryId: string } {
-  const values = parseProductWrite(body);
-  if (values.name === undefined || values.categoryId === undefined) {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
-  }
-  return { name: values.name, categoryId: values.categoryId };
-}
-
-export function parseReservationCreate(body: object): string {
-  const productId = asRecord(body).productId;
-  return parseId(productId);
-}
-
 function booleanField(value: unknown): boolean | undefined {
   if (value === undefined) {
     return undefined;
@@ -135,9 +99,9 @@ function parseName(value: unknown, max: number): string {
   return trimmed;
 }
 
-function asRecord(body: object): Record<string, unknown> {
+export function asRecord(body: object, message = MARKETPLACE_VALUES_INVALID): Record<string, unknown> {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
+    throw new BadRequestException(message);
   }
   return body as Record<string, unknown>;
 }

@@ -7,7 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { MarketplaceProductRequest, MarketplaceReservation } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { lockProduct, reservedCount } from './marketplace-inventory.service.js';
+import { lockProduct, lockReservation, reservedCount } from './marketplace-inventory.service.js';
 import { MEMBER_NOT_FOUND, memberCanReserve } from './marketplace-reservation.js';
 import { MarketplaceService } from './marketplace.service.js';
 import { MarketplaceActivityService } from './marketplace-activity.service.js';
@@ -16,6 +16,7 @@ import {
   GYM_NOT_FOUND,
   parseId,
   PRODUCT_NOT_FOUND,
+  RESERVATION_NOT_CANCELLABLE,
   RESERVATION_NOT_FOUND,
 } from './marketplace-rules.js';
 import {
@@ -43,7 +44,6 @@ import {
   refundTransition,
   REQUEST_STATUS_INVALID,
   requestTransition,
-  RESERVATION_NOT_CANCELLABLE,
   SUPPORT_DETAILS_INVALID,
   SUPPORT_IMAGE_INVALID,
   supportNumber,
@@ -58,6 +58,7 @@ const OPEN_CANCELLATION_STATUSES = ['requested', 'in_review', 'approved'];
 const REQUEST_ATTENTION = ['submitted', 'in_review'];
 const CANCELLATION_ATTENTION = ['requested', 'in_review'];
 const COMPLAINT_ATTENTION = ['submitted', 'investigating'];
+const VERIFIED_RESERVATIONS = new Set(['paid', 'payment_verified', 'ready_for_pickup']);
 
 type Db = Prisma.TransactionClient;
 
@@ -262,7 +263,7 @@ export class MarketplaceSupportService {
     });
     const cancellations = [];
     for (const row of rows) {
-      cancellations.push(await this.cancellationView(await this.touchCancellation(row, ownerId)));
+      cancellations.push(this.cancellationView(await this.touchCancellation(row, ownerId)));
     }
     return { cancellations };
   }
@@ -272,7 +273,7 @@ export class MarketplaceSupportService {
     const reservationId = parseId(input.reservationId);
     return this.prisma.$transaction(async (tx) => {
       const gym = await this.owned(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, reservationId);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, reservationId));
       if (!CANCELLABLE_RESERVATIONS.has(reservation.status)) {
         throw new ConflictException(RESERVATION_NOT_CANCELLABLE);
       }
@@ -319,25 +320,29 @@ export class MarketplaceSupportService {
     const id = parseId(cancellationId);
     await this.prisma.$transaction(async (tx) => {
       const gym = await this.owned(tx, ownerId);
-      const current = await tx.marketplaceCancellation.findUnique({ where: { id } });
-      if (!current || current.gymId !== gym.id) {
+      const found = await tx.marketplaceCancellation.findUnique({ where: { id } });
+      if (!found || found.gymId !== gym.id) {
         throw new NotFoundException('Cancellation was not found');
       }
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, found.reservationId));
+      const current = (await tx.marketplaceCancellation.findUnique({ where: { id } })) ?? found;
       cancellationTransition(current.status, status, reason);
+      if (status === 'approved' && !CANCELLABLE_RESERVATIONS.has(reservation.status)) {
+        throw new ConflictException(RESERVATION_NOT_CANCELLABLE);
+      }
       await tx.marketplaceCancellation.update({ where: { id: current.id }, data: { status } });
       if (status === 'approved') {
-        const reservation = await this.requireReservation(tx, gym.id, current.reservationId);
+        const received = await this.received(tx, reservation);
         await tx.marketplaceReservation.update({ where: { id: reservation.id }, data: { status: 'cancelled' } });
         await this.release(tx, reservation, ownerId, reason ?? current.reason);
-        const received = await this.receivedPaise(tx, reservation);
-        if (received > 0) {
+        if (received.totalPaise > 0) {
           await tx.marketplaceRefund.create({
             data: {
               gymId: gym.id,
               cancellationId: current.id,
               reservationId: reservation.id,
-              advancePaise: reservation.advancePaise,
-              amountPaise: received,
+              advancePaise: received.advancePaise,
+              amountPaise: received.totalPaise,
               status: 'requested',
             },
           });
@@ -363,12 +368,16 @@ export class MarketplaceSupportService {
     const id = parseId(cancellationId);
     await this.prisma.$transaction(async (tx) => {
       const gym = await this.owned(tx, ownerId);
-      const current = await tx.marketplaceCancellation.findUnique({ where: { id }, include: { refund: true } });
-      if (!current || current.gymId !== gym.id || !current.refund) {
+      const found = await tx.marketplaceCancellation.findUnique({ where: { id } });
+      if (!found || found.gymId !== gym.id) {
         throw new NotFoundException('Refund was not found');
       }
-      const reservation = await this.requireReservation(tx, gym.id, current.reservationId);
-      const maxPaise = await this.receivedPaise(tx, reservation);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, found.reservationId));
+      const current = await tx.marketplaceCancellation.findUnique({ where: { id }, include: { refund: true } });
+      if (!current?.refund) {
+        throw new NotFoundException('Refund was not found');
+      }
+      const maxPaise = current.refund.advancePaise + (await this.balancePaise(tx, reservation.id));
       const amountPaise = record.amountPaise ?? current.refund.amountPaise;
       const method = record.method ?? current.refund.method;
       const transactionReference = record.transactionReference ?? current.refund.transactionReference;
@@ -713,9 +722,27 @@ export class MarketplaceSupportService {
     return updated as unknown as T;
   }
 
-  private async receivedPaise(tx: Db | PrismaService, reservation: MarketplaceReservation): Promise<number> {
-    const rows = await tx.marketplaceCounterPayment.findMany({ where: { reservationId: reservation.id, kind: 'balance' } });
-    return reservation.advancePaise + rows.reduce((sum, row) => sum + row.amountPaise, 0);
+  /**
+   * Money the gym recorded as received. The advance is the advance row, or the
+   * snapshotted advance for a verified reservation that has no row.
+   * An unverified reservation has received nothing.
+   */
+  private async received(
+    tx: Db | PrismaService,
+    reservation: MarketplaceReservation,
+  ): Promise<{ advancePaise: number; totalPaise: number }> {
+    const advanceRows = await tx.marketplaceCounterPayment.findMany({
+      where: { reservationId: reservation.id, kind: 'advance' },
+    });
+    const advancePaise = advanceRows.length > 0
+      ? advanceRows.reduce((sum, row) => sum + row.amountPaise, 0)
+      : VERIFIED_RESERVATIONS.has(reservation.status) ? reservation.advancePaise : 0;
+    return { advancePaise, totalPaise: advancePaise + (await this.balancePaise(tx, reservation.id)) };
+  }
+
+  private async balancePaise(tx: Db | PrismaService, reservationId: string): Promise<number> {
+    const rows = await tx.marketplaceCounterPayment.findMany({ where: { reservationId, kind: 'balance' } });
+    return rows.reduce((sum, row) => sum + row.amountPaise, 0);
   }
 
   private async release(tx: Db, reservation: MarketplaceReservation, actorId: string, reason: string): Promise<void> {

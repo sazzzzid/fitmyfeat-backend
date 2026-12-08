@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { parseIdempotencyKey } from './marketplace-inventory.js';
-import { parseReason } from './marketplace-rules.js';
+import { asRecord, parseReason } from './marketplace-rules.js';
 
 export const COUNTER_DETAILS_INVALID = 'Counter payment details are not valid';
 export const BALANCE_TOO_MUCH = 'Balance payment is more than the amount due';
@@ -51,7 +51,7 @@ export function parseBalancePayment(body: object): {
   note: string | null;
   idempotencyKey: string;
 } {
-  const record = asRecord(body);
+  const record = asRecord(body, COUNTER_DETAILS_INVALID);
   const method = record.method;
   if (typeof method !== 'string' || !COUNTER_METHODS.includes(method as CounterMethod)) {
     throw new BadRequestException(COUNTER_DETAILS_INVALID);
@@ -65,7 +65,7 @@ export function parseBalancePayment(body: object): {
 }
 
 export function parseAdjustment(body: object): { amountPaise: number; reason: string } {
-  const amount = asRecord(body).adjustmentPaise;
+  const amount = asRecord(body, COUNTER_DETAILS_INVALID).adjustmentPaise;
   const parsed =
     typeof amount === 'number'
       ? amount
@@ -83,7 +83,7 @@ export function parseHandover(body: object): {
   collectorName: string | null;
   idempotencyKey: string;
 } {
-  const record = asRecord(body);
+  const record = asRecord(body, COUNTER_DETAILS_INVALID);
   if (record.confirm !== true) {
     throw new BadRequestException(HANDOVER_NOT_CONFIRMED);
   }
@@ -187,9 +187,3 @@ function clean(value: string | undefined, min: number, max: number): string | nu
   return trimmed;
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(COUNTER_DETAILS_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

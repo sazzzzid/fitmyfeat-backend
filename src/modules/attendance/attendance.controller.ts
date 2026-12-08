@@ -52,7 +52,7 @@ export class AttendanceController {
   @HttpCode(201)
   @RequireMemberAccess('create')
   checkIn(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
-    return this.attendance.checkIn(user.id, String(body.memberId ?? ''));
+    return this.attendance.checkIn(user.id, typeof body.memberId === 'string' ? body.memberId : '');
   }
 
   @Post('qr')
@@ -66,7 +66,7 @@ export class AttendanceController {
   @HttpCode(200)
   @RequireMemberAccess('manage')
   checkOut(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
-    return this.attendance.checkOut(user.id, String(body.memberId ?? ''));
+    return this.attendance.checkOut(user.id, typeof body.memberId === 'string' ? body.memberId : '');
   }
 
   @Patch(':id')

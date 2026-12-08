@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { MARKETPLACE_VALUES_INVALID, parseId } from './marketplace-rules.js';
+import { asRecord, MARKETPLACE_VALUES_INVALID, parseId } from './marketplace-rules.js';
 
 export const PRODUCT_PRICE_INVALID = 'Product price is not valid';
 export const PRODUCT_SKU_USED = 'Product SKU is already used';
@@ -263,9 +263,3 @@ function parseText(value: unknown, max: number): string {
   return trimmed;
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(MARKETPLACE_VALUES_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

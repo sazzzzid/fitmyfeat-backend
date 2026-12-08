@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { asRecord } from './marketplace-rules.js';
 
 export const STOCK_NEGATIVE = 'Stock cannot be negative';
 export const STOCK_BELOW_RESERVED = 'Stock cannot fall below reserved quantity';
@@ -74,7 +75,7 @@ export function holdsStock(
 }
 
 export function adjustmentDelta(action: StockAction, body: object): number {
-  const record = asRecord(body);
+  const record = asRecord(body, STOCK_VALUES_INVALID);
   if (action === 'purchase' || action === 'damaged' || action === 'expired') {
     const quantity = record.quantity;
     if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1) {
@@ -109,9 +110,3 @@ export function parseIdempotencyKey(value: unknown): string {
   return value;
 }
 
-function asRecord(body: object): Record<string, unknown> {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException(STOCK_VALUES_INVALID);
-  }
-  return body as Record<string, unknown>;
-}

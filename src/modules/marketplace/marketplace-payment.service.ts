@@ -9,7 +9,7 @@ import type { MarketplacePaymentProof, MarketplaceReservation } from '@prisma/cl
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { MarketplaceActivityService } from './marketplace-activity.service.js';
-import { lockProduct, reservedCount } from './marketplace-inventory.service.js';
+import { lockProduct, lockReservation, reservedCount } from './marketplace-inventory.service.js';
 import { RESERVATION_EXPIRED } from './marketplace-inventory.js';
 import {
   canRejectPayment,
@@ -21,7 +21,6 @@ import {
   parsePaymentSubmission,
   PAYMENT_ACCOUNT_MISMATCH,
   PAYMENT_AMOUNT_MISMATCH,
-  PAYMENT_DETAILS_INVALID,
   PAYMENT_FAILED,
   PAYMENT_PENDING,
   PAYMENT_SCREENSHOT_INVALID,
@@ -139,7 +138,7 @@ export class MarketplacePaymentService {
     const now = new Date();
     const expired = await this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      let reservation = await this.requireReservation(tx, gym.id, id);
+      let reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       reservation = await this.escalate(tx, reservation, ownerId, now);
       if (!canRejectPayment(reservation.status)) {
         throw new ConflictException(PAYMENT_NOT_REJECTABLE);
@@ -183,7 +182,7 @@ export class MarketplacePaymentService {
     const id = parseId(reservationId);
     await this.prisma.$transaction(async (tx) => {
       const gym = await this.ownedGym(tx, ownerId);
-      const reservation = await this.requireReservation(tx, gym.id, id);
+      const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, id));
       if (!canCorrect(reservation.status)) {
         throw new ConflictException(PAYMENT_NOT_RECONCILABLE);
       }
@@ -292,15 +291,6 @@ export class MarketplacePaymentService {
     return this.verificationView(reservation);
   }
 
-  async proofFile(ownerId: string, proofId: string): Promise<{ bytes: Buffer; contentType: string }> {
-    const gym = await this.ownedGym(this.prisma, ownerId);
-    const proof = await this.proofOrThrow(parseId(proofId));
-    if (proof.gymId !== gym.id) {
-      throw new NotFoundException(PAYMENT_SCREENSHOT_NOT_FOUND);
-    }
-    return this.readProof(proof);
-  }
-
   async adminProofFile(actorId: string, proofId: string): Promise<{ bytes: Buffer; contentType: string }> {
     const proof = await this.proofOrThrow(parseId(proofId));
     await this.prisma.marketplaceChange.create({
@@ -325,7 +315,7 @@ export class MarketplacePaymentService {
     now: Date,
   ): Promise<{ type: 'replay'; reservationId: string } | { type: 'expired' } | { type: 'ready' }> {
     const gym = await this.ownedGym(tx, ownerId);
-    let reservation = await this.requireReservation(tx, gym.id, reservationId);
+    let reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, reservationId));
     reservation = await this.escalate(tx, reservation, ownerId, now);
     if (submitted.idempotencyKey) {
       const existing = await tx.marketplacePaymentProof.findFirst({
@@ -366,7 +356,7 @@ export class MarketplacePaymentService {
     file: { hash: string | null; storedName: string | null; contentType: string | null; sizeBytes: number | null; now: Date },
   ): Promise<'stored' | 'expired' | 'replay'> {
     const gym = await this.ownedGym(tx, ownerId);
-    const reservation = await this.requireReservation(tx, gym.id, reservationId);
+    const reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, reservationId));
     if (submitted.idempotencyKey) {
       const existing = await tx.marketplacePaymentProof.findFirst({
         where: { gymId: gym.id, idempotencyKey: submitted.idempotencyKey },
@@ -461,7 +451,7 @@ export class MarketplacePaymentService {
     now: Date,
   ): Promise<{ kind: 'approved' } | { kind: 'pending' } | { kind: 'refuse'; message: string }> {
     const gym = await this.ownedGym(tx, ownerId);
-    let reservation = await this.requireReservation(tx, gym.id, reservationId);
+    let reservation = await lockReservation(tx, await this.requireReservation(tx, gym.id, reservationId));
     reservation = await this.escalate(tx, reservation, ownerId, now);
     const latest = await this.latestProof(tx, reservation.id);
     if (!latest) {
@@ -865,13 +855,4 @@ function queueFields(
     escalated: reservation.paymentEscalatedAt !== null,
     submittedAt: latest?.createdAt.toISOString() ?? null,
   };
-}
-
-export function assertPaymentServicePresent(
-  payments: MarketplacePaymentService | undefined,
-): MarketplacePaymentService {
-  if (!payments) {
-    throw new ConflictException(PAYMENT_DETAILS_INVALID);
-  }
-  return payments;
 }

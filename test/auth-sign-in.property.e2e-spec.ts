@@ -54,8 +54,7 @@ describe('sign-in properties', () => {
             const gym = await platform.prisma.gym.create({
               data: {
                 ownerId: user.id,
-                status:
-                  status === 'none' ? 'setup_in_progress' : status,
+                status,
                 gymName: status === 'setup_in_progress' ? null : 'Named',
                 address: status === 'setup_in_progress' ? null : 'Addr',
                 contact: status === 'setup_in_progress' ? null : '555',

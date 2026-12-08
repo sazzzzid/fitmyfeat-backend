@@ -10,6 +10,7 @@ import { isUUID } from 'class-validator';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { pageBody, searchNeedle } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { StaffService } from '../staff/staff.service.js';
 import type { Entitlements } from '../subscriptions/subscription-state.js';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service.js';
@@ -140,7 +141,7 @@ export class MembersService {
     let stored = false;
     try {
       const member = await this.prisma.$transaction(async (tx) => {
-        await lockGym(tx, gymId);
+        await lockGymRow(tx, gymId);
         if (!allowDuplicateContact) {
           const existing = await tx.member.findFirst({
             where: { gymId, contact: values.contact },
@@ -251,7 +252,7 @@ export class MembersService {
     const now = new Date();
     try {
       const member = await this.prisma.$transaction(async (tx) => {
-        await lockGym(tx, gymId);
+        await lockGymRow(tx, gymId);
         const member = await this.loadMember(tx, gymId, memberId);
         const payment = parsePayment(body);
         this.rejectIfLeft(member);
@@ -297,7 +298,7 @@ export class MembersService {
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
     const member = await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const current = await this.loadMembership(tx, gymId, memberId);
       if (current.status === 'frozen') {
         throw new ConflictException(FROZEN);
@@ -344,7 +345,7 @@ export class MembersService {
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
     const member = await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const current = await this.loadMembership(tx, gymId, memberId);
       const product = await this.loadActiveProduct(tx, gymId, productId);
       await tx.membership.update({
@@ -386,7 +387,7 @@ export class MembersService {
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
     const member = await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const current = await this.loadMembership(tx, gymId, memberId);
       if (!isInEffect(current, now)) {
         throw new ConflictException(FREEZE_REJECTED);
@@ -407,7 +408,7 @@ export class MembersService {
     const gymId = await this.requireActiveGym(ownerId);
     const now = new Date();
     const member = await this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const current = await this.loadMembership(tx, gymId, memberId);
       if (current.status !== 'frozen' || current.frozenAt === null) {
         throw new ConflictException(NOT_FROZEN);
@@ -526,10 +527,6 @@ function productIdFrom(body: object): string {
     throw new NotFoundException(PRODUCT_NOT_FOUND);
   }
   return productId;
-}
-
-async function lockGym(tx: Tx, gymId: string): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "gyms" WHERE "id" = ${gymId}::uuid FOR UPDATE`;
 }
 
 async function recordPayment(

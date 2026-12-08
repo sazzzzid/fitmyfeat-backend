@@ -14,6 +14,7 @@ import {
   parseOptionalDayRange,
 } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { GymsService, type GymResponse } from '../gyms/gyms.service.js';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service.js';
 import {
@@ -106,7 +107,7 @@ export class StaffService {
     const passwordHash = await bcrypt.hash(input.password, 12);
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await lockGym(tx, gymId);
+        await lockGymRow(tx, gymId);
         const template = await this.requireTemplate(tx, input.template);
         await this.assertSeat(tx, gymId);
         const user = await tx.userAccount.create({
@@ -229,7 +230,7 @@ export class StaffService {
   async enable(ownerId: string, staffId: string): Promise<StaffResponse> {
     const gymId = await this.requireActiveGym(ownerId);
     return this.prisma.$transaction(async (tx) => {
-      await lockGym(tx, gymId);
+      await lockGymRow(tx, gymId);
       const existing = await this.requireStaff(tx, gymId, staffId);
       if (!existing.disabledAt) {
         throw new ConflictException(NOT_DISABLED);
@@ -529,8 +530,4 @@ function toGymResponse(gym: Gym): GymResponse {
     description: gym.description,
     mapsUrl: gym.mapsUrl,
   };
-}
-
-async function lockGym(tx: Tx, gymId: string): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "gyms" WHERE "id" = ${gymId}::uuid FOR UPDATE`;
 }
