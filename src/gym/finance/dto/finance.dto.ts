@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString } from 'class-validator';
+import { IsNumber, IsOptional, IsString } from 'class-validator';
 import { OptionalDayRangeDto, PageQueryDto } from '../../../shared/http/pagination/page-query.dto.js';
 import { QUERY_INVALID } from '../../../shared/http/pagination/list-query.js';
 import {
@@ -64,8 +64,8 @@ export class ExpenseDto {
   category?: string;
 
   @IsOptional()
-  @IsInt({ message: EXPENSE_VALUES_INVALID })
-  amountPaise?: number;
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: EXPENSE_VALUES_INVALID })
+  amount?: number;
 
   @IsOptional()
   @IsString({ message: EXPENSE_VALUES_INVALID })

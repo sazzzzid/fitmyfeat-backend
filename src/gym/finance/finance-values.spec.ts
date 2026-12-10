@@ -12,29 +12,29 @@ describe('finance values', () => {
   });
 
   it('rejects expense edges and a range of 367 days', () => {
-    expect(() => parseExpense({ category: '', amountPaise: 1, paidOn: '2026-11-22' })).toThrow(
+    expect(() => parseExpense({ category: '', amount: 1, paidOn: '2026-11-22' })).toThrow(
       BadRequestException,
     );
     expect(() =>
-      parseExpense({ category: 'a', amountPaise: 1, paidOn: '2026-11-22' }),
+      parseExpense({ category: 'a', amount: 1, paidOn: '2026-11-22' }),
     ).not.toThrow();
     expect(() =>
       parseExpense({
         category: 'a'.repeat(65),
-        amountPaise: 1,
+        amount: 1,
         paidOn: '2026-11-22',
       }),
     ).toThrow('Expense values are not valid');
     expect(() =>
-      parseExpense({ category: 'Rent', amountPaise: 0, paidOn: '2026-11-22' }),
+      parseExpense({ category: 'Rent', amount: 0, paidOn: '2026-11-22' }),
     ).toThrow('Expense values are not valid');
     expect(() =>
-      parseExpense({ category: 'Rent', amountPaise: 1, paidOn: '2026-02-31' }),
+      parseExpense({ category: 'Rent', amount: 1, paidOn: '2026-02-31' }),
     ).toThrow('Expense values are not valid');
     expect(() =>
       parseExpense({
         category: 'Rent',
-        amountPaise: 1,
+        amount: 1,
         paidOn: '2026-11-22',
         notes: 'n'.repeat(501),
       }),

@@ -17,7 +17,7 @@ import {
   parseSettlementMonth,
   type ChargeStatusName,
 } from './platform-finance-values.js';
-import { parseFinanceRange } from '../../gym/finance/public.js';
+import { parseFinanceRange, inRupees } from '../../gym/finance/public.js';
 
 const CHARGE_NOT_FOUND = 'Platform charge was not found';
 const CHARGE_CANNOT_REFUND = 'Platform charge cannot be refunded';
@@ -151,7 +151,7 @@ export class PlatformFinanceService {
       settlements: rows.map((row) => ({
         id: row.id,
         month: row.month,
-        amountPaise: row.amountPaise,
+        amount: inRupees(row.amountPaise),
         settledAt: row.settledAt.toISOString(),
       })),
     };
@@ -180,7 +180,7 @@ export class PlatformFinanceService {
       return {
         id: row.id,
         month: row.month,
-        amountPaise: row.amountPaise,
+        amount: inRupees(row.amountPaise),
         settledAt: row.settledAt.toISOString(),
       };
     } catch (error) {
@@ -224,12 +224,12 @@ export class PlatformFinanceService {
       }
     }
     return {
-      revenuePaise,
-      refundedPaise,
-      commissionPaise,
-      failedPaise,
+      revenue: inRupees(revenuePaise),
+      refunded: inRupees(refundedPaise),
+      commission: inRupees(commissionPaise),
+      failed: inRupees(failedPaise),
       failedCount,
-      netPaise: revenuePaise - refundedPaise,
+      net: inRupees(revenuePaise - refundedPaise),
     };
   }
 }
@@ -256,9 +256,9 @@ function toCharge(row: {
     id: row.id,
     gymId: row.gymId,
     subscriptionId: row.subscriptionId,
-    amountPaise: row.amountPaise,
+    amount: inRupees(row.amountPaise),
     commissionPercent: row.commissionPercent,
-    commissionPaise: row.commissionPaise,
+    commission: inRupees(row.commissionPaise),
     status: row.status,
     recordedAt: row.recordedAt.toISOString(),
     refundedAt: row.refundedAt?.toISOString() ?? null,

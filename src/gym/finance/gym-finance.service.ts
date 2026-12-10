@@ -12,7 +12,7 @@ import {
 } from '../../shared/http/pagination/list-query.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
 import { GymsService } from '../profile/gyms.service.js';
-import { parseExpense, parseFinanceRange, unpaidGap } from './finance-values.js';
+import { parseExpense, parseFinanceRange, unpaidGap, inRupees } from './finance-values.js';
 import { reportedStatus } from '../memberships/membership-state.js';
 import {
   decodeTransactionCursor,
@@ -149,7 +149,7 @@ export class GymFinanceService {
       {
         memberId: string;
         fullName: string;
-        unpaidPaise: number;
+        unpaidStored: number;
         productName: string | null;
         dueOn: string | null;
         membershipStatus: 'active' | 'expiringSoon' | 'frozen' | 'expired' | 'none';
@@ -166,17 +166,22 @@ export class GymFinanceService {
       const current = byMember.get(row.memberId) ?? {
         memberId: row.memberId,
         fullName: row.member.fullName,
-        unpaidPaise: 0,
+        unpaidStored: 0,
         ...membershipDetail(row.member.membership, now),
       };
-      current.unpaidPaise += gap;
+      current.unpaidStored += gap;
       byMember.set(row.memberId, current);
     }
-    const members = [...byMember.values()].sort(
-      (a, b) => b.unpaidPaise - a.unpaidPaise || (a.memberId < b.memberId ? -1 : 1),
-    );
+    const members = [...byMember.values()]
+      .sort((a, b) => b.unpaidStored - a.unpaidStored || (a.memberId < b.memberId ? -1 : 1))
+      .map(({ unpaidStored, ...member }) => ({
+        ...member,
+        unpaidAmount: inRupees(unpaidStored),
+      }));
     return {
-      totalPaise: members.reduce((sum, row) => sum + row.unpaidPaise, 0),
+      total: inRupees(
+        [...byMember.values()].reduce((sum, row) => sum + row.unpaidStored, 0),
+      ),
       ...pageBody('members', members, query.limit, query.cursor, (row) => row.memberId),
     };
   }
@@ -196,14 +201,16 @@ export class GymFinanceService {
         id: row.id,
         kind: 'income' as const,
         paidOn: dayString(row.paidOn),
-        amountPaise: row.amountReceivedPaise,
+        amount: inRupees(row.amountReceivedPaise),
+        stored: row.amountReceivedPaise,
         label: row.member.fullName,
       })),
       ...expenses.map((row) => ({
         id: row.id,
         kind: 'expense' as const,
         paidOn: dayString(row.paidOn),
-        amountPaise: row.amountPaise,
+        amount: inRupees(row.amountPaise),
+        stored: row.amountPaise,
         label: row.category,
       })),
     ].sort((a, b) => {
@@ -215,11 +222,18 @@ export class GymFinanceService {
       }
       return a.id < b.id ? -1 : 1;
     });
-    let balancePaise = 0;
+    let balanceStored = 0;
     return {
       entries: lines.map((line) => {
-        balancePaise += line.kind === 'income' ? line.amountPaise : -line.amountPaise;
-        return { ...line, balancePaise };
+        balanceStored += line.kind === 'income' ? line.stored : -line.stored;
+        return {
+          id: line.id,
+          kind: line.kind,
+          paidOn: line.paidOn,
+          amount: line.amount,
+          label: line.label,
+          balance: inRupees(balanceStored),
+        };
       }),
     };
   }
@@ -231,8 +245,8 @@ export class GymFinanceService {
       gymName: payment.gym.gymName ?? '',
       memberName: payment.member.fullName,
       productName: payment.membership.productName,
-      listPricePaise: payment.listPricePaise,
-      amountReceivedPaise: payment.amountReceivedPaise,
+      listPrice: inRupees(payment.listPricePaise),
+      amountReceived: inRupees(payment.amountReceivedPaise),
       paidOn: dayString(payment.paidOn),
       method: payment.method,
     };
@@ -244,7 +258,7 @@ export class GymFinanceService {
       paymentId: payment.id,
       gymName: payment.gym.gymName ?? '',
       memberName: payment.member.fullName,
-      amountReceivedPaise: payment.amountReceivedPaise,
+      amountReceived: inRupees(payment.amountReceivedPaise),
       paidOn: dayString(payment.paidOn),
       method: payment.method,
     };
@@ -259,20 +273,20 @@ export class GymFinanceService {
     const expenses = await this.prisma.expense.findMany({
       where: { gymId, paidOn: { gte: range.from, lt: range.toExclusive } },
     });
-    let incomePaise = 0;
-    let outstandingPaise = 0;
+    let incomeStored = 0;
+    let outstandingStored = 0;
     for (const row of payments) {
       if (row.paidOn >= range.from) {
-        incomePaise += row.amountReceivedPaise;
+        incomeStored += row.amountReceivedPaise;
       }
-      outstandingPaise += unpaidGap(row.listPricePaise, row.amountReceivedPaise);
+      outstandingStored += unpaidGap(row.listPricePaise, row.amountReceivedPaise);
     }
-    const expensePaise = expenses.reduce((sum, row) => sum + row.amountPaise, 0);
+    const expenseStored = expenses.reduce((sum, row) => sum + row.amountPaise, 0);
     return {
-      incomePaise,
-      expensePaise,
-      netPaise: incomePaise - expensePaise,
-      outstandingPaise,
+      income: inRupees(incomeStored),
+      expense: inRupees(expenseStored),
+      net: inRupees(incomeStored - expenseStored),
+      outstanding: inRupees(outstandingStored),
     };
   }
 
@@ -414,13 +428,13 @@ function toTransaction(row: TransactionRow) {
     kind: row.kind,
     paidOn: transactionDay(row.paid_on),
     createdAt: row.created_at.toISOString(),
-    amountPaise: row.amount_paise,
+    amount: inRupees(row.amount_paise),
     method: row.method,
     memberId: row.member_id,
     memberName: row.member_name,
     productName: row.product_name,
     action: row.action,
-    listPricePaise: row.list_price_paise,
+    listPrice: row.list_price_paise === null ? null : inRupees(row.list_price_paise),
     category: row.category,
     notes: row.notes,
   };
@@ -461,7 +475,7 @@ function toExpense(row: {
   return {
     id: row.id,
     category: row.category,
-    amountPaise: row.amountPaise,
+    amount: inRupees(row.amountPaise),
     paidOn: dayString(row.paidOn),
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),
@@ -486,8 +500,8 @@ function toIncome(row: {
     memberName: row.member.fullName,
     productName: row.membership.productName,
     action: row.action,
-    listPricePaise: row.listPricePaise,
-    amountReceivedPaise: row.amountReceivedPaise,
+    listPrice: inRupees(row.listPricePaise),
+    amountReceived: inRupees(row.amountReceivedPaise),
     paidOn: dayString(row.paidOn),
     method: row.method,
     createdAt: row.createdAt.toISOString(),

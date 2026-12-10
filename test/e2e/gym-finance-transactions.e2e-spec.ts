@@ -16,13 +16,13 @@ interface Transaction {
   kind: 'income' | 'expense';
   paidOn: string;
   createdAt: string;
-  amountPaise: number;
+  amount: number;
   method: 'cash' | 'upi' | 'card' | null;
   memberId: string | null;
   memberName: string | null;
   productName: string | null;
   action: 'assign' | 'renew' | 'switch' | null;
-  listPricePaise: number | null;
+  listPrice: number | null;
   category: string | null;
   notes: string | null;
 }
@@ -39,7 +39,7 @@ function compare(sort: Sort) {
       sort === 'oldest'
         ? asc(a.paidOn, b.paidOn) || asc(a.createdAt, b.createdAt) || asc(a.id, b.id) || asc(a.kind, b.kind)
         : asc(b.paidOn, a.paidOn) || asc(b.createdAt, a.createdAt) || asc(b.id, a.id) || asc(b.kind, a.kind);
-    return sort === 'amount' ? asc(b.amountPaise, a.amountPaise) || rest : rest;
+    return sort === 'amount' ? asc(b.amount, a.amount) || rest : rest;
   };
 }
 
@@ -212,13 +212,13 @@ describe('GET /gym-finance/transactions', () => {
       kind: 'income',
       paidOn: '2026-11-30',
       createdAt: expect.any(String),
-      amountPaise: 900,
+      amount: 9,
       method: 'card',
       memberId: expect.any(String),
       memberName: 'Bob Iyer',
       productName: 'Quarterly',
       action: 'assign',
-      listPricePaise: 2700,
+      listPrice: 27,
       category: null,
       notes: null,
     });
@@ -228,13 +228,13 @@ describe('GET /gym-finance/transactions', () => {
       kind: 'expense',
       paidOn: '2026-10-31',
       createdAt: expect.any(String),
-      amountPaise: 200,
+      amount: 2,
       method: null,
       memberId: null,
       memberName: null,
       productName: null,
       action: null,
-      listPricePaise: null,
+      listPrice: null,
       category: 'Water',
       notes: 'Monthly bill',
     });
@@ -246,8 +246,8 @@ describe('GET /gym-finance/transactions', () => {
       expect(rows.map(key)).toEqual([...rows].sort(compare(sort)).map(key));
     }
     const amount = (await list(owner.token, { sort: 'amount' }).expect(200)).body.transactions as Transaction[];
-    expect(amount.map((row) => row.amountPaise)).toEqual([1000, 900, 700, 700, 700, 500, 400, 300, 200]);
-    const tied = amount.filter((row) => row.amountPaise === 700);
+    expect(amount.map((row) => row.amount)).toEqual([10, 9, 7, 7, 7, 5, 4, 3, 2]);
+    const tied = amount.filter((row) => row.amount === 7);
     expect(tied.every((row) => row.paidOn === '2026-11-20' && row.createdAt === TIE.toISOString())).toBe(true);
   });
 
@@ -275,9 +275,9 @@ describe('GET /gym-finance/transactions', () => {
     expect(incomes.every((row) => row.kind === 'income')).toBe(true);
 
     const cash = await fetch({ method: 'cash' });
-    expect(cash.map((row) => [row.kind, row.amountPaise])).toEqual([
-      ['income', 400],
-      ['income', 300],
+    expect(cash.map((row) => [row.kind, row.amount])).toEqual([
+      ['income', 4],
+      ['income', 3],
     ]);
     expect(await fetch({ method: 'upi', kind: 'expense' })).toEqual([]);
 
@@ -301,11 +301,11 @@ describe('GET /gym-finance/transactions', () => {
     expect(edges.map((row) => row.paidOn)).toEqual(['2026-11-01', '2026-10-31']);
 
     const combined = await fetch({ kind: 'income', method: 'card', q: 'asha', from: '2026-11-20', to: '2026-11-30' });
-    expect(combined.map((row) => [row.memberName, row.amountPaise, row.paidOn])).toEqual([
-      ['Asha Rao', 700, '2026-11-20'],
+    expect(combined.map((row) => [row.memberName, row.amount, row.paidOn])).toEqual([
+      ['Asha Rao', 7, '2026-11-20'],
     ]);
     const pagedCombined = await every(owner.token, { kind: 'income', q: 'asha', from: '2026-11-01', to: '2026-11-20', limit: 1 });
-    expect(pagedCombined.map((row) => row.amountPaise)).toEqual([700, 700, 400, 300]);
+    expect(pagedCombined.map((row) => row.amount)).toEqual([7, 7, 4, 3]);
   });
 
   it('rejects a cursor reused with a different sort or filter', async () => {
@@ -341,9 +341,9 @@ describe('GET /gym-finance/transactions', () => {
 
   it('keeps each gym to its own rows and follows the income access rules', async () => {
     const mine = (await list(owner.token).expect(200)).body.transactions as Transaction[];
-    expect(mine.some((row) => row.amountPaise === 999 || row.amountPaise === 888)).toBe(false);
+    expect(mine.some((row) => row.amount === 9.99 || row.amount === 8.88)).toBe(false);
     const theirs = (await list(other.token).expect(200)).body.transactions as Transaction[];
-    expect(theirs.map((row) => `${row.kind}:${row.amountPaise}`).sort()).toEqual(['expense:888', 'income:999']);
+    expect(theirs.map((row) => `${row.kind}:${row.amount}`).sort()).toEqual(['expense:8.88', 'income:9.99']);
 
     await request(server())
       .post('/staff')

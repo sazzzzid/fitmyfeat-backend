@@ -21,6 +21,22 @@ export interface ExpenseInput {
   notes: string | null;
 }
 
+/** The stored whole number is 100 times the rupee amount. Callers only see rupees. */
+export function inRupees(stored: number): number {
+  return stored / 100;
+}
+
+export function storedFromRupees(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  const stored = Math.round(value * 100);
+  if (Math.abs(value * 100 - stored) > 0.000_001 || stored < 1 || stored > MAX_INT) {
+    return undefined;
+  }
+  return stored;
+}
+
 export function parseFinanceRange(from: unknown, to: unknown): FinanceRange {
   if (!isDay(from) || !isDay(to) || from > to) {
     throw new BadRequestException(FINANCE_RANGE_INVALID);
@@ -45,7 +61,7 @@ export function parseExpense(body: object): ExpenseInput {
     record.category.length < 1 ||
     record.category.length > 64 ||
     !NOT_ONLY_WHITESPACE.test(record.category) ||
-    !isPaise(record.amountPaise) ||
+    storedFromRupees(record.amount) === undefined ||
     !isDay(record.paidOn)
   ) {
     throw new BadRequestException(EXPENSE_VALUES_INVALID);
@@ -63,23 +79,14 @@ export function parseExpense(body: object): ExpenseInput {
   }
   return {
     category: record.category,
-    amountPaise: record.amountPaise,
+    amountPaise: storedFromRupees(record.amount)!,
     paidOn,
     notes,
   };
 }
 
-export function unpaidGap(listPricePaise: number, amountReceivedPaise: number): number {
-  return Math.max(0, listPricePaise - amountReceivedPaise);
-}
-
-function isPaise(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= MAX_INT
-  );
+export function unpaidGap(listPrice: number, amountReceived: number): number {
+  return Math.max(0, listPrice - amountReceived);
 }
 
 function isDay(value: unknown): value is string {

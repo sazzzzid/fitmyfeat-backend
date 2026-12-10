@@ -144,12 +144,12 @@ describe('shark contract additions', () => {
     await request(server())
       .post('/gym-finance/expenses')
       .set(as(owner.token))
-      .send({ category: 'Rent', amountPaise: 100, paidOn: '2026-11-01' })
+      .send({ category: 'Rent', amount: 1, paidOn: '2026-11-01' })
       .expect(201);
     await request(server())
       .post('/gym-finance/expenses')
       .set(as(owner.token))
-      .send({ category: 'Power', amountPaise: 200, paidOn: '2026-11-20' })
+      .send({ category: 'Power', amount: 2, paidOn: '2026-11-20' })
       .expect(201);
     await request(server())
       .post('/staff')
@@ -341,12 +341,12 @@ describe('shark contract additions', () => {
       .get('/gym-finance/outstanding')
       .set(as(owner.token))
       .expect(200);
-    expect(outstanding.body.totalPaise).toBe(1200);
+    expect(outstanding.body.total).toBe(12);
     expect(outstanding.body.members).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           fullName: 'Ann Zee',
-          unpaidPaise: 600,
+          unpaidAmount: 6,
           productName: 'Monthly',
           dueOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
           membershipStatus: 'active',
@@ -358,7 +358,7 @@ describe('shark contract additions', () => {
       .query({ q: 'bob' })
       .set(as(owner.token))
       .expect(200);
-    expect(filteredOutstanding.body.totalPaise).toBe(600);
+    expect(filteredOutstanding.body.total).toBe(6);
     expect(filteredOutstanding.body.members).toHaveLength(1);
 
     await request(server())

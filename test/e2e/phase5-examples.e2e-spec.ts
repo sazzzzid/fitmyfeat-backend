@@ -168,13 +168,13 @@ describe('phase 5 acceptance examples', () => {
     await request(server())
       .post('/gym-finance/expenses')
       .set(as(owner.token))
-      .send({ category: '', amountPaise: 1, paidOn: '2026-11-22' })
+      .send({ category: '', amount: 1, paidOn: '2026-11-22' })
       .expect(400)
       .expect({ statusCode: 400, message: 'Expense values are not valid' });
     await request(server())
       .post('/gym-finance/expenses')
       .set(as(owner.token))
-      .send({ category: 'Rent', amountPaise: 500, paidOn: '2026-11-22' })
+      .send({ category: 'Rent', amount: 5, paidOn: '2026-11-22' })
       .expect(201);
 
     const product = await request(server())
@@ -197,7 +197,7 @@ describe('phase 5 acceptance examples', () => {
       .get('/gym-finance/outstanding')
       .set(as(owner.token))
       .expect(200);
-    expect(outstanding.body.totalPaise).toBe(600);
+    expect(outstanding.body.total).toBe(6);
 
     const income = await request(server())
       .get('/gym-finance/income')
@@ -223,7 +223,7 @@ describe('phase 5 acceptance examples', () => {
       .query({ from: '2026-11-01', to: '2026-11-30' })
       .set(as(owner.token))
       .expect(200);
-    expect(ledger.body.entries.at(-1).balancePaise).toBe(400 - 500);
+    expect(ledger.body.entries.at(-1).balance).toBe(4 - 5);
 
     const staff = await request(server())
       .post('/staff')
