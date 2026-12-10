@@ -48,7 +48,7 @@ export class GymFinanceService {
         member: { select: { fullName: true } },
         membership: { select: { productName: true } },
       },
-      orderBy: [{ paidOn: 'asc' }, { id: 'asc' }],
+      orderBy: [{ paidOn: 'desc' }, { id: 'desc' }],
     });
     return pageBody(
       'payments',

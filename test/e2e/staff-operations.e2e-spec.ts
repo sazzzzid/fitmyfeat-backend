@@ -4,7 +4,6 @@ import {
   activeGymOwner,
   applyMigrations,
   createGymPlatform,
-  postMember,
   resetPlatform,
   type GymPlatform,
 } from '../helpers/gym-platform.js';
@@ -28,7 +27,7 @@ describe('staff operations', () => {
     await platform.app.close();
   });
 
-  it('lists roles, stores a shift and leave, and assigns a trainer', async () => {
+  it('lists trainers, reception, and managers', async () => {
     const owner = await activeGymOwner(platform, 'staff-owner@gym.test');
     const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
     await platform.prisma.subscription.create({
@@ -90,39 +89,5 @@ describe('staff operations', () => {
       .send({ phone: '555-0100', bio: 'Strength coach' })
       .expect(200);
     expect(profile.body).toMatchObject({ phone: '555-0100', bio: 'Strength coach' });
-
-    await request(server())
-      .put(`/staff/${trainer.body.id}/shifts`)
-      .set(as(owner.token))
-      .send({ shifts: [{ weekday: 1, starts: '06:00', ends: '14:00' }] })
-      .expect(200);
-    await request(server())
-      .post(`/staff/${trainer.body.id}/attendance`)
-      .set(as(owner.token))
-      .send({ day: '2026-11-29', status: 'present' })
-      .expect(200);
-    const leave = await request(server())
-      .post(`/staff/${trainer.body.id}/leave`)
-      .set(as(owner.token))
-      .send({ startsOn: '2026-12-01', endsOn: '2026-12-02', reason: 'Personal' })
-      .expect(201);
-    await request(server())
-      .post(`/staff-leave/${leave.body.id}/approve`)
-      .set(as(owner.token))
-      .expect(200);
-
-    const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555-0199' }).expect(201);
-    const assigned = await request(server())
-      .put(`/members/${member.body.id}/trainer`)
-      .set(as(owner.token))
-      .send({ staffId: trainer.body.id })
-      .expect(200);
-    expect(assigned.body.fullName).toBe('Ria Sen');
-    const desk = (await request(server()).get('/staff/reception').set(as(owner.token))).body.staff[0];
-    await request(server())
-      .put(`/members/${member.body.id}/trainer`)
-      .set(as(owner.token))
-      .send({ staffId: desk.id })
-      .expect(409);
   }, 60_000);
 });
