@@ -1,0 +1,2 @@
+# Domain pairs that may import each other. Any other cycle fails.
+gym platform

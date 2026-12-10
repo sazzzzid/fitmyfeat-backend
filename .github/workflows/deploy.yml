@@ -64,6 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm exec prisma generate
+          pnpm run arch:check
           pnpm exec tsc --noEmit -p tsconfig.build.json
           pnpm run build
       - name: Restore production dependencies

@@ -118,40 +118,51 @@ The backend MUST follow this structure:
 ```text
 src/
   main.ts
-  app.module.ts
-
-  common/
-    constants/
-    decorators/
-    filters/
-    guards/
-    interceptors/
-    interfaces/
-    pipes/
-
+  app/
+    app.module.ts
   config/
-    configuration.ts
-
-  infrastructure/
-    database/
-
-  modules/
-    auth/
-    users/
-    roles/
-    owner-profiles/
-    gyms/
-    dashboard/
-    plans/
-    subscriptions/
-    members/
-    staff/
+  identity/
+    authentication/
+    accounts/
+  platform/
+    access-control/
+    analytics/
+    audit/
+    feature-management/
     finance/
+    operations/
+    organizations/
+    settings/
+    subscriptions/
+    support/
+  gym/
+    access-control/
+    analytics/
+    attendance/
+    audit/
     communications/
+    configuration/
+    finance/
+    leads/
+    marketing/
+    member-support/
+    members/
+    memberships/
+    onboarding/
+    profile/
+    staff/
+    website/
+  marketplace/
+  infrastructure/
+    persistence/prisma/
     health/
+    telemetry/
+  shared/
+    http/
 
 test/
-  app.e2e-spec.ts
+  e2e/
+  helpers/
 ```
 
 Do not create random top-level folders.
@@ -1651,7 +1662,7 @@ The user confirmed Phase 2 on 2026-11-22. Its source of truth is `.kiro/specs/pl
 - Plan: a configurable catalog. `basic`, `pro`, and `enterprise` are seeded inactive with price 0, trial 0, no feature flags, and every limit 0.
 - Subscription: belongs to one Gym, started by a trial or by manual payment.
 - Entitlements read.
-- The modules `src/modules/plans/` and `src/modules/subscriptions/`.
+- The modules `src/platform/subscriptions/plans/` and `src/platform/subscriptions/subscription-lifecycle/`.
 
 ## 63.2 Phase 2 still excludes
 
@@ -1730,7 +1741,7 @@ The user confirmed Phase 3 on 2026-11-22. Its source of truth is `.kiro/specs/co
 - Membership: at most one per Member. Assign, renew, switch, freeze, and unfreeze.
 - A Member can be marked left. A left Member does not use a seat.
 - A payment record on assign, renew, and switch: list price, amount received, date, and cash, UPI, or card. No gateway.
-- The module `src/modules/members/`.
+- The module `src/gym/members/`.
 - The Permission `manage_members`, enabled on Gym_Owner and disabled on Super_Admin. It is not locked.
 
 ## 64.2 Phase 3 still excludes
@@ -1781,7 +1792,7 @@ The user confirmed Phase 4 on 2026-11-22. Its source of truth is `.kiro/specs/st
 - The Permission `manage_staff`, enabled on Gym_Owner and disabled on Super_Admin and on Gym_Staff. It is not locked.
 - Enforcement of `maxStaff` from Entitlements when a staff member is created or enabled. `null` means unlimited. `0` blocks every create. A disabled staff member does not use a seat.
 - An append-only audit log of template and staff changes. It is not a general audit system.
-- The module `src/modules/staff/`.
+- The module `src/gym/staff/`.
 
 ## 65.2 Phase 4 still excludes
 
@@ -1846,7 +1857,7 @@ The user confirmed Phase 5 on 2026-11-22. Its source of truth is `.kiro/specs/fi
 - Reads: platform report, gym income from membership payments, outstanding, ledger, invoice, receipt, and gym report.
 - The Permission `manage_platform_finance`, enabled and locked on Super_Admin.
 - The Permission `manage_gym_finance`, enabled on Gym_Owner and disabled on Super_Admin. It is not locked.
-- The module `src/modules/finance/`.
+- The module `src/gym/finance/` for gym finance and `src/platform/finance/` for platform finance.
 - `COMMISSION_PERCENT`, a whole number from 0 to 100. Missing means 0.
 
 ## 66.2 Phase 5 still excludes
@@ -1901,7 +1912,7 @@ The user confirmed Phase 6 on 2026-11-23. Its source of truth is `.kiro/specs/co
 - Delivery analytics as counts by channel and status.
 - The Permission `manage_message_templates`, enabled and locked on Super_Admin.
 - The Permission `manage_communications`, enabled on Gym_Owner and disabled on Super_Admin. It is not locked.
-- The module `src/modules/communications/`.
+- The module `src/gym/communications/`.
 
 ## 67.2 Phase 6 still excludes
 
@@ -2648,7 +2659,7 @@ The user confirmed this module. Its source of truth is `.kiro/specs/marketplace-
 - A history row for every permission change, with actor, time, and reason.
 - The Permission `manage_marketplace`, enabled and locked on Super_Admin.
 - The Permission `manage_gym_marketplace`, enabled on Gym_Owner and disabled on Super_Admin and Gym_Staff. It is not locked.
-- The module `src/modules/marketplace/`.
+- The module `src/marketplace/`.
 
 ## 96.2 This section still excludes
 
@@ -3086,7 +3097,7 @@ Product and reservation lists stay scoped to one gym. They are not given a new d
 
 # 107. Marketplace launch checklist
 
-The user supplied the 30-row launch checklist and the production acceptance list. Its source of truth is `.kiro/specs/marketplace-launch-checklist/requirements.md`. Sections 1 to 106 still apply. The tests in `src/modules/marketplace/marketplace-launch-checklist.spec.ts` lock the rows below.
+The user supplied the 30-row launch checklist and the production acceptance list. Its source of truth is `.kiro/specs/marketplace-launch-checklist/requirements.md`. Sections 1 to 106 still apply. The tests in `src/marketplace/marketplace-launch-checklist.spec.ts` lock the rows below.
 
 ## 107.1 Rows that stay as already built
 

@@ -8,11 +8,11 @@ import { Test } from '@nestjs/testing';
 import EmbeddedPostgres from 'embedded-postgres';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { AppModule } from '../../src/app.module.js';
-import { PlatformExceptionFilter } from '../../src/common/filters/platform-exception.filter.js';
-import { PlatformSeedService } from '../../src/infrastructure/database/platform-seed.service.js';
-import { PrismaService } from '../../src/infrastructure/database/prisma.service.js';
-import { PlanSeedService } from '../../src/modules/plans/plan-seed.service.js';
+import { AppModule } from '../../src/app/app.module.js';
+import { PlatformExceptionFilter } from '../../src/shared/http/filters/platform-exception.filter.js';
+import { PlatformSeedService } from '../../src/platform/platform-seed.service.js';
+import { PrismaService } from '../../src/infrastructure/persistence/prisma/prisma.service.js';
+import { PlanSeedService } from '../../src/platform/subscriptions/plans/plan-seed.service.js';
 import { TINY_PNG } from './tiny-png.js';
 
 export function postMember(

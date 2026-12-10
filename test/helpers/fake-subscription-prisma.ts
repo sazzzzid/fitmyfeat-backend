@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, type Plan, type Subscription } from '@prisma/client';
-import type { PrismaService } from '../../src/infrastructure/database/prisma.service.js';
-import { FinanceService } from '../../src/modules/finance/finance.service.js';
-import type { GymsService } from '../../src/modules/gyms/gyms.service.js';
+import type { PrismaService } from '../../src/infrastructure/persistence/prisma/prisma.service.js';
+import { SubscriptionBillingService } from '../../src/platform/subscriptions/billing/subscription-billing.service.js';
+import type { GymsService } from '../../src/gym/profile/gyms.service.js';
 
 /**
  * In-memory stand-in for the parts of Prisma that SubscriptionsService uses.
@@ -276,8 +276,8 @@ export function fakeGymsService(store: FakeStore): GymsService {
   } as unknown as GymsService;
 }
 
-export function fakeFinanceService(prisma: PrismaService): FinanceService {
-  return new FinanceService(prisma, fakeGymsService(createFakeStore()), {
+export function fakeFinanceService(_prisma: PrismaService): SubscriptionBillingService {
+  return new SubscriptionBillingService({
     get: () => 0,
   } as never);
 }
