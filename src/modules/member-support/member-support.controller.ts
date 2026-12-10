@@ -30,94 +30,94 @@ export class MemberSupportController {
   constructor(private readonly support: MemberSupportService) {}
 
   @Get('tickets')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'member_support')
   tickets(@CurrentUser() user: AuthenticatedUser, @Query() query: TicketQueryDto) {
     return this.support.issues(user.id, query.status, query.kind);
   }
 
   @Post('tickets')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'member_support')
   addTicket(@CurrentUser() user: AuthenticatedUser, @Body() body: SupportDto) {
     return this.support.addIssue(user.id, body);
   }
 
   @Get('tickets/:id')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'member_support')
   ticket(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.support.issue(user.id, id);
   }
 
   @Patch('tickets/:id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   updateTicket(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: SupportDto) {
     return this.support.updateIssue(user.id, id, body);
   }
 
   @Post('tickets/:id/resolve')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   resolve(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: SupportDto) {
     return this.support.resolve(user.id, id, body);
   }
 
   @Post('tickets/:id/notes')
   @HttpCode(201)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   note(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: SupportDto) {
     return this.support.addNote(user.id, id, body);
   }
 
   @Get('feedback')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'member_support')
   feedback(@CurrentUser() user: AuthenticatedUser) {
     return this.support.feedback(user.id);
   }
 
   @Post('feedback')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'member_support')
   addFeedback(@CurrentUser() user: AuthenticatedUser, @Body() body: SupportDto) {
     return this.support.addFeedback(user.id, body);
   }
 
   @Post('feedback/:id/review')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   review(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.support.reviewFeedback(user.id, id);
   }
 
   @Get('trainer-messages')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'member_support')
   messages(@CurrentUser() user: AuthenticatedUser) {
     return this.support.trainerMessages(user.id);
   }
 
   @Post('trainer-messages')
   @HttpCode(201)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   addMessage(@CurrentUser() user: AuthenticatedUser, @Body() body: SupportDto) {
     return this.support.addTrainerMessage(user.id, body);
   }
 
   @Get('announcements')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'member_support')
   notices(@CurrentUser() user: AuthenticatedUser) {
     return this.support.notices(user.id);
   }
 
   @Post('announcements')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'member_support')
   addNotice(@CurrentUser() user: AuthenticatedUser, @Body() body: SupportDto) {
     return this.support.addNotice(user.id, body);
   }
 
   @Patch('announcements/:id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'member_support')
   updateNotice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: SupportDto) {
     return this.support.updateNotice(user.id, id, body);
   }

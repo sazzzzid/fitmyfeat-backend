@@ -14,6 +14,10 @@ export class MemberDto {
 
   @IsOptional()
   @IsString({ message })
+  gender?: string;
+
+  @IsOptional()
+  @IsString({ message })
   notes?: string | null;
 
   @IsOptional()

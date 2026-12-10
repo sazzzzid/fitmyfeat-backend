@@ -19,6 +19,7 @@ import { pageBody, searchNeedle } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { GymsService } from '../gyms/gyms.service.js';
+import { enableGymFeatures } from '../gym-permissions/ensure-gym-feature-permissions.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { addBillingInterval, addTrialDays } from './billing-period.js';
 import { SUBSCRIPTION_ERRORS as ERR } from './subscription-errors.js';
@@ -157,6 +158,7 @@ export class SubscriptionsService {
           },
           include: { plan: true },
         });
+        await enableGymFeatures(tx, gymId, ['membership_plans']);
         return toSubscriptionResponse(created, now);
       });
     } catch (error) {
@@ -194,6 +196,7 @@ export class SubscriptionsService {
             data: { gymId, planId: plan.id, status: 'pending_payment' },
             include: { plan: true },
           });
+      await enableGymFeatures(tx, gymId, ['membership_plans']);
       return toSubscriptionResponse(saved, now);
     });
   }

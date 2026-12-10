@@ -15,7 +15,7 @@ function rejects(run: () => unknown, message: string): void {
 }
 
 describe('member values', () => {
-  const valid = { fullName: 'Asha Rao', contact: '555-0100' };
+  const valid = { fullName: 'Asha Rao', contact: '555-0100', gender: 'female' };
 
   it('stores a member and treats omitted notes as null', () => {
     expect(parseCreateMember(valid)).toEqual({
@@ -38,20 +38,31 @@ describe('member values', () => {
     expect(parseCreateMember({ ...valid, contact: 'c'.repeat(254) }).contact).toHaveLength(254);
     rejects(() => parseCreateMember({ ...valid, contact: 'c'.repeat(255) }), MEMBER_VALUES_INVALID);
     rejects(() => parseCreateMember({ ...valid, notes: 'n'.repeat(1001) }), MEMBER_VALUES_INVALID);
+    rejects(() => parseCreateMember({ ...valid, gender: undefined }), MEMBER_VALUES_INVALID);
+    rejects(() => parseCreateMember({ ...valid, gender: 'Female' }), MEMBER_VALUES_INVALID);
+    expect(parseCreateMember({ ...valid, gender: 'male' }).gender).toBe('male');
+    expect(parseCreateMember({ ...valid, gender: 'other' }).gender).toBe('other');
   });
 
   it('requires at least one field on update', () => {
     rejects(() => parseUpdateMember({}), MEMBER_VALUES_INVALID);
     expect(parseUpdateMember({ notes: null })).toEqual({ notes: null });
     expect(parseUpdateMember({ fullName: 'Bea' })).toEqual({ fullName: 'Bea' });
+    expect(parseUpdateMember({ gender: 'male' })).toEqual({ gender: 'male' });
+    rejects(() => parseUpdateMember({ gender: 'unknown' }), MEMBER_VALUES_INVALID);
   });
 });
 
 describe('membership product values', () => {
-  const valid = { name: 'Monthly', pricePaise: 150_000, durationDays: 30 };
+  const valid = { name: 'Monthly', price: 1500, durationDays: 30 };
 
-  it('defaults isActive to true', () => {
-    expect(parseCreateProduct(valid)).toEqual({ ...valid, isActive: true });
+  it('defaults isActive to true and stores rupees as paise', () => {
+    expect(parseCreateProduct(valid)).toEqual({
+      name: 'Monthly',
+      pricePaise: 150_000,
+      durationDays: 30,
+      isActive: true,
+    });
   });
 
   it('checks duration and price bounds', () => {
@@ -60,7 +71,9 @@ describe('membership product values', () => {
     expect(parseCreateProduct({ ...valid, durationDays: 3650 }).durationDays).toBe(3650);
     rejects(() => parseCreateProduct({ ...valid, durationDays: 3651 }), PRODUCT_VALUES_INVALID);
     rejects(() => parseCreateProduct({ ...valid, name: '   ' }), PRODUCT_VALUES_INVALID);
-    rejects(() => parseCreateProduct({ ...valid, pricePaise: -1 }), PRODUCT_VALUES_INVALID);
+    rejects(() => parseCreateProduct({ ...valid, price: -1 }), PRODUCT_VALUES_INVALID);
+    rejects(() => parseCreateProduct({ ...valid, price: 1.001 }), PRODUCT_VALUES_INVALID);
+    expect(parseCreateProduct({ ...valid, price: 9.99 }).pricePaise).toBe(999);
     rejects(() => parseUpdateProduct({}), PRODUCT_VALUES_INVALID);
   });
 });

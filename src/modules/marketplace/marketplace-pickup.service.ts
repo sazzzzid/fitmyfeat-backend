@@ -467,15 +467,15 @@ function statusesFor(view: string | undefined): Array<'payment_verified' | 'paid
   throw new BadRequestException(COUNTER_DETAILS_INVALID);
 }
 
-function matchesMember(member: { fullName: string; contact: string }, query: string): boolean {
+function matchesMember(member: { fullName: string; contact: string | null }, query: string): boolean {
   const needle = query.toLowerCase();
-  return member.fullName.toLowerCase().includes(needle) || member.contact.toLowerCase().includes(needle);
+  return member.fullName.toLowerCase().includes(needle) || (member.contact ?? '').toLowerCase().includes(needle);
 }
 
 function membershipOf(
   membership: { status: 'active' | 'frozen'; currentPeriodStart: Date; currentPeriodEnd: Date; frozenAt: Date | null } | null,
   now: Date,
-): 'active' | 'frozen' | 'expired' | 'none' {
+): 'active' | 'expiringSoon' | 'frozen' | 'expired' | 'none' {
   if (!membership) {
     return 'none';
   }

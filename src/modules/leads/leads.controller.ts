@@ -40,81 +40,81 @@ export class LeadsController {
   }
 
   @Get('leads/reports/conversion')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'leads')
   report(@CurrentUser() user: AuthenticatedUser) {
     return this.leads.report(user.id);
   }
 
   @Get('leads')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'leads')
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: LeadQueryDto) {
     return this.leads.list(user.id, query.stage, query.source);
   }
 
   @Post('leads')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'leads')
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: LeadDto) {
     return this.leads.create(user.id, body);
   }
 
   @Get('leads/:id')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'leads')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.leads.get(user.id, id);
   }
 
   @Patch('leads/:id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   update(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.update(user.id, id, body);
   }
 
   @Put('leads/:id/assignee')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   assign(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.assign(user.id, id, body);
   }
 
   @Post('leads/:id/notes')
   @HttpCode(201)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   note(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.addNote(user.id, id, body);
   }
 
   @Post('leads/:id/follow-ups')
   @HttpCode(201)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   followUp(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.addFollowUp(user.id, id, body);
   }
 
   @Post('lead-follow-ups/:id/complete')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   complete(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.leads.completeFollowUp(user.id, id);
   }
 
   @Post('leads/:id/trials')
   @HttpCode(201)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   trial(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.addTrial(user.id, id, body);
   }
 
   @Patch('lead-trials/:id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'leads')
   updateTrial(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LeadDto) {
     return this.leads.updateTrial(user.id, id, body);
   }
 
   @Get('leads/:id/history')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'leads')
   history(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.leads.history(user.id, id);
   }

@@ -14,6 +14,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator.js';
+import { RequireGymFeature } from '../../common/decorators/require-gym-feature.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
 import { Allow, IsOptional } from 'class-validator';
 import { UpdateGymProfileDto, UpdateGymSetupDto } from './dto/index.js';
@@ -100,21 +101,21 @@ export class GymsController {
   }
 
   @Get('me/configuration')
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   configurationFor(@CurrentUser() user: AuthenticatedUser) {
     return this.configuration.get(user.id);
   }
 
   @Put('me/configuration')
   @HttpCode(200)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   saveConfiguration(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
     return this.configuration.update(user.id, body);
   }
 
   @Post('me/configuration/logo')
   @HttpCode(200)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   @UseInterceptors(FileInterceptor('logo'))
   saveConfigurationLogo(
     @CurrentUser() user: AuthenticatedUser,
@@ -125,28 +126,28 @@ export class GymsController {
 
   @Post('me/holidays')
   @HttpCode(201)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   addHoliday(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
     return this.configuration.addHoliday(user.id, body);
   }
 
   @Delete('me/holidays/:id')
   @HttpCode(200)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   deleteHoliday(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.configuration.deleteHoliday(user.id, id);
   }
 
   @Post('me/branches')
   @HttpCode(201)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   addBranch(@CurrentUser() user: AuthenticatedUser, @Body() body: GymConfigurationDto) {
     return this.configuration.addBranch(user.id, body);
   }
 
   @Delete('me/branches/:id')
   @HttpCode(200)
-  @RequirePermission('manage_gym_setup')
+  @RequireGymFeature('gym_settings')
   deleteBranch(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.configuration.deleteBranch(user.id, id);
   }

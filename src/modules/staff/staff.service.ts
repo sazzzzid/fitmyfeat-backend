@@ -529,5 +529,6 @@ function toGymResponse(gym: Gym): GymResponse {
     contactEmail: gym.contactEmail,
     description: gym.description,
     mapsUrl: gym.mapsUrl,
+    gymCode: gym.gymCode,
   };
 }

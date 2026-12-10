@@ -18,7 +18,7 @@ describe('phase 3 acceptance examples', () => {
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
   const payment = {
-    amountReceivedPaise: 100,
+    amountReceived: 1,
     paidOn: '2026-11-22',
     method: 'cash',
   };
@@ -72,7 +72,7 @@ describe('phase 3 acceptance examples', () => {
     await request(server())
       .post('/members')
       .set(as(token))
-      .send({ fullName: 'Asha Rao', contact: '555' })
+      .send({ fullName: 'Asha Rao', contact: '555', gender: 'female' })
       .expect(409)
       .expect({ statusCode: 409, message: 'Member management requires an active gym' });
 
@@ -80,16 +80,17 @@ describe('phase 3 acceptance examples', () => {
     await request(server())
       .post('/members')
       .set(as(owner.token))
-      .send({ fullName: 'Asha Rao', contact: '555' })
+      .send({ fullName: 'Asha Rao', contact: '555', gender: 'female' })
       .expect(409)
       .expect({ statusCode: 409, message: 'Member limit reached' });
     await allowMembers(owner.gymId, 1);
-    const created = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555' }).expect(201);
+    const created = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555', gender: 'female' }).expect(201);
     expect(created.body.membership).toBeNull();
+    expect(created.body.gender).toBe('female');
     await request(server())
       .post('/members')
       .set(as(owner.token))
-      .send({ fullName: 'Bea', contact: '556' })
+      .send({ fullName: 'Bea', contact: '556', gender: 'male' })
       .expect(409)
       .expect({ statusCode: 409, message: 'Member limit reached' });
     await request(server())
@@ -107,13 +108,13 @@ describe('phase 3 acceptance examples', () => {
     await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: '   ', pricePaise: 100, durationDays: 30 })
+      .send({ name: '   ', price: 1, durationDays: 30 })
       .expect(400)
       .expect({ statusCode: 400, message: 'Membership product values are not valid' });
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Monthly', pricePaise: 150_000, durationDays: 30 })
+      .send({ name: 'Monthly', price: 1500, durationDays: 30 })
       .expect(201);
 
     const assigned = await request(server())
@@ -124,7 +125,7 @@ describe('phase 3 acceptance examples', () => {
     expect(assigned.body.membership).toMatchObject({
       status: 'active',
       productName: 'Monthly',
-      pricePaise: 150_000,
+      price: 1500,
       durationDays: 30,
     });
     await request(server())
@@ -137,12 +138,12 @@ describe('phase 3 acceptance examples', () => {
     await request(server())
       .patch(`/membership-products/${product.body.id}`)
       .set(as(owner.token))
-      .send({ name: 'Monthly Plus', pricePaise: 200_000 })
+      .send({ name: 'Monthly Plus', price: 2000 })
       .expect(200);
     const listed = await request(server()).get('/members').set(as(owner.token)).expect(200);
     expect(listed.body.members[0].membership).toMatchObject({
       productName: 'Monthly',
-      pricePaise: 150_000,
+      price: 1500,
     });
 
     const frozen = await request(server())
@@ -178,7 +179,7 @@ describe('phase 3 acceptance examples', () => {
     expect(renewed.body.membership).toMatchObject({
       status: 'active',
       productName: 'Monthly Plus',
-      pricePaise: 200_000,
+      price: 2000,
     });
     expect(Date.parse(renewed.body.membership.currentPeriodStart)).toBeGreaterThan(
       Date.now() - 60_000,
@@ -194,7 +195,7 @@ describe('phase 3 acceptance examples', () => {
     const product = await request(server())
       .post('/membership-products')
       .set(as(first.token))
-      .send({ name: 'Monthly', pricePaise: 100, durationDays: 30 })
+      .send({ name: 'Monthly', price: 1, durationDays: 30 })
       .expect(201);
     await request(server())
       .patch(`/members/${member.body.id}`)

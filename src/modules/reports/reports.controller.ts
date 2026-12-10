@@ -9,7 +9,7 @@ export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
   @Get()
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'reports')
   report(@CurrentUser() user: AuthenticatedUser) {
     return this.reports.report(user.id);
   }

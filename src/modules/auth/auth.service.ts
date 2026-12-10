@@ -11,6 +11,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
 import {
+  GYM_FEATURE_PERMISSIONS,
+  isGymFeaturePermission,
   PERMISSIONS,
   type Permission,
 } from '../../common/constants/permissions.js';
@@ -258,7 +260,7 @@ export class AuthService {
     id: string;
     email: string;
     role: string;
-    permissions: Permission[];
+    permissions: Array<Permission | (typeof GYM_FEATURE_PERMISSIONS)[number]>;
     staff?: {
       gymId: string;
       title: string;
@@ -294,6 +296,14 @@ export class AuthService {
             template: { select: { name: true } },
           },
         },
+        gym: {
+          select: {
+            featurePermissions: {
+              where: { enabled: true },
+              select: { permission: true },
+            },
+          },
+        },
       },
     });
     if (!account) {
@@ -302,11 +312,20 @@ export class AuthService {
     const enabled = new Set(
       account.role.permissions.map((row) => row.permission.name),
     );
+    const gymEnabled = new Set(
+      account.gym?.featurePermissions.map((row) => row.permission) ?? [],
+    );
+    const permissions = effectivePermissions(
+      account.role.name,
+      account.gym !== null && account.gym !== undefined,
+      enabled,
+      gymEnabled,
+    );
     const body = {
       id: account.id,
       email: account.email,
       role: account.role.name,
-      permissions: PERMISSIONS.filter((name) => enabled.has(name)),
+      permissions,
     };
     if (!account.staffMember) {
       return body;
@@ -324,4 +343,27 @@ export class AuthService {
       },
     };
   }
+}
+
+function effectivePermissions(
+  roleName: string,
+  hasGym: boolean,
+  roleEnabled: Set<string>,
+  gymEnabled: Set<string>,
+): Array<Permission | (typeof GYM_FEATURE_PERMISSIONS)[number]> {
+  if (roleName === ROLE_NAMES.gymOwner && hasGym) {
+    const roleNames = PERMISSIONS.filter((name) =>
+      isGymFeaturePermission(name) ? gymEnabled.has(name) : roleEnabled.has(name),
+    );
+    const gymOnly = GYM_FEATURE_PERMISSIONS.filter(
+      (name) => !(PERMISSIONS as readonly string[]).includes(name) && gymEnabled.has(name),
+    );
+    return [...roleNames, ...gymOnly];
+  }
+  if (roleName === ROLE_NAMES.gymOwner) {
+    return PERMISSIONS.filter(
+      (name) => roleEnabled.has(name) && !isGymFeaturePermission(name),
+    );
+  }
+  return PERMISSIONS.filter((name) => roleEnabled.has(name));
 }

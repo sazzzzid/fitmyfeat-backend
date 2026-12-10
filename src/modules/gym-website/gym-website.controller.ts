@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Allow, IsOptional } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator.js';
+import { RequireGymFeature } from '../../common/decorators/require-gym-feature.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
 import type { GalleryFile } from './gallery-image.js';
 import { GymWebsiteService } from './gym-website.service.js';
@@ -37,7 +37,7 @@ class WebsiteDto {
 }
 
 @Controller()
-@RequirePermission('manage_gym_setup')
+@RequireGymFeature('gym_website')
 export class GymWebsiteController {
   constructor(private readonly website: GymWebsiteService) {}
 

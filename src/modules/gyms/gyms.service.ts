@@ -5,8 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Gym } from '@prisma/client';
-import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { ensureGymFeaturePermissions } from '../gym-permissions/ensure-gym-feature-permissions.js';
+import {
+  GYM_CODE_UNAVAILABLE,
+  allocateGymCode,
+  isGymCodeCollision,
+  isOwnerIdCollision,
+} from './gym-code.js';
 import {
   LOGO_REQUIRED,
   logoExtension,
@@ -38,6 +44,7 @@ export interface GymResponse {
   contactEmail: string | null;
   description: string | null;
   mapsUrl: string | null;
+  gymCode: string;
 }
 
 @Injectable()
@@ -45,17 +52,31 @@ export class GymsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(ownerId: string): Promise<GymResponse> {
-    try {
-      const gym = await this.prisma.gym.create({
-        data: { ownerId, status: 'setup_in_progress' },
-      });
-      return toGym(gym);
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new ConflictException('Gym already exists');
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        const gym = await this.prisma.$transaction(async (tx) => {
+          const created = await tx.gym.create({
+            data: {
+              ownerId,
+              status: 'setup_in_progress',
+              gymCode: await allocateGymCode(tx),
+            },
+          });
+          await ensureGymFeaturePermissions(tx, created.id);
+          return created;
+        });
+        return toGym(gym);
+      } catch (error) {
+        if (isOwnerIdCollision(error)) {
+          throw new ConflictException('Gym already exists');
+        }
+        if (isGymCodeCollision(error)) {
+          continue;
+        }
+        throw error;
       }
-      throw error;
     }
+    throw new ConflictException(GYM_CODE_UNAVAILABLE);
   }
 
   async getMine(ownerId: string): Promise<GymResponse> {
@@ -129,22 +150,20 @@ export class GymsService {
     if (!UUID.test(id)) {
       throw new NotFoundException('Activation requires one stored gym');
     }
-    const updated = await this.prisma.gym.updateMany({
-      where: { id, status: 'pending' },
-      data: { status: 'active', activatedAt: new Date() },
-    });
-    if (updated.count === 1) {
-      const gym = await this.prisma.gym.findUnique({ where: { id } });
-      if (!gym) {
-        throw new NotFoundException('Activation requires one stored gym');
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.gym.updateMany({
+        where: { id, status: 'pending' },
+        data: { status: 'active', activatedAt: new Date() },
+      });
+      if (updated.count !== 1) {
+        const existing = await tx.gym.findUnique({ where: { id } });
+        if (!existing) {
+          throw new NotFoundException('Activation requires one stored gym');
+        }
+        throw new ConflictException('Only a pending gym can be activated');
       }
-      return toGym(gym);
-    }
-    const existing = await this.prisma.gym.findUnique({ where: { id } });
-    if (!existing) {
-      throw new NotFoundException('Activation requires one stored gym');
-    }
-    throw new ConflictException('Only a pending gym can be activated');
+      return toGym(await tx.gym.findUniqueOrThrow({ where: { id } }));
+    });
   }
 
   private async writeSetupFields(
@@ -248,5 +267,6 @@ function toGym(gym: Gym): GymResponse {
     contactEmail: gym.contactEmail,
     description: gym.description,
     mapsUrl: gym.mapsUrl,
+    gymCode: gym.gymCode,
   };
 }

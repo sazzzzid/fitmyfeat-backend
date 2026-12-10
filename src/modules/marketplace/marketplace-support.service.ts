@@ -799,7 +799,7 @@ export class MarketplaceSupportService {
   }
 }
 
-function memberMatches(members: readonly { id: string; fullName: string; contact?: string }[], memberId: string, query: string): boolean {
+function memberMatches(members: readonly { id: string; fullName: string; contact?: string | null }[], memberId: string, query: string): boolean {
   const member = members.find((row) => row.id === memberId);
   if (!member) {
     return false;

@@ -16,6 +16,7 @@ import { isAcceptedRegistrationPassword } from '../../common/validation/password
 import { isUniqueViolation } from './prisma-error.js';
 import { PrismaService } from './prisma.service.js';
 import { seedMarketplaceCatalog } from '../../modules/marketplace/marketplace-catalog-seed.js';
+import { ensureGymFeaturePermissions } from '../../modules/gym-permissions/ensure-gym-feature-permissions.js';
 
 const SUPER_ADMIN_ENABLED = new Set<Permission>([
   'view_dashboard',
@@ -132,6 +133,7 @@ export class PlatformSeedService implements OnApplicationBootstrap {
     await this.seedPermissionGroups();
     await this.seedTemplates();
     await seedMarketplaceCatalog(this.prisma);
+    await this.seedGymFeaturePermissions();
 
     const existingAdmin = await this.prisma.userAccount.findUnique({
       where: { emailKey: email.emailKey },
@@ -159,6 +161,13 @@ export class PlatformSeedService implements OnApplicationBootstrap {
       if (!isUniqueViolation(error)) {
         throw error;
       }
+    }
+  }
+
+  private async seedGymFeaturePermissions(): Promise<void> {
+    const gyms = await this.prisma.gym.findMany({ select: { id: true } });
+    for (const gym of gyms) {
+      await this.prisma.$transaction((tx) => ensureGymFeaturePermissions(tx, gym.id));
     }
   }
 

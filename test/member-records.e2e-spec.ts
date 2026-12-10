@@ -50,6 +50,7 @@ describe('member records', () => {
     const created = await postMember(server(), owner.token, {
       fullName: 'Asha Rao',
       contact: '555-0100',
+      gender: 'female',
       tags: ['Morning'],
     }).expect(201);
     expect(created.body.imageValue).toMatch(/^\/uploads\/member-images\/.+\.png$/);
@@ -61,6 +62,7 @@ describe('member records', () => {
     expect(replaced.body.imageValue).toBe(created.body.imageValue);
     expect(created.body).toMatchObject({
       fullName: 'Asha Rao',
+      gender: 'female',
       accountStatus: 'active',
       tags: ['Morning'],
       branchId: null,
@@ -97,7 +99,7 @@ describe('member records', () => {
     await request(server())
       .post('/members/import')
       .set(as(owner.token))
-      .send({ members: [{ fullName: 'Bea', contact: '555-0101' }] })
+      .send({ members: [{ fullName: 'Bea', contact: '555-0101', gender: 'male' }] })
       .expect(201);
 
     const exported = await request(server())

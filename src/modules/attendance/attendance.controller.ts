@@ -25,53 +25,53 @@ export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}
 
   @Get()
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'attendance')
   history(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
     return this.attendance.history(user.id, query.memberId, query.day);
   }
 
   @Get('reports/daily')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'attendance')
   daily(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
     return this.attendance.daily(user.id, query.day);
   }
 
   @Get('reports/monthly')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'attendance')
   monthly(@CurrentUser() user: AuthenticatedUser, @Query() query: AttendanceQueryDto) {
     return this.attendance.monthly(user.id, query.month);
   }
 
   @Get('alerts')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'attendance')
   alerts(@CurrentUser() user: AuthenticatedUser) {
     return this.attendance.alerts(user.id);
   }
 
   @Post('check-in')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'attendance')
   checkIn(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
     return this.attendance.checkIn(user.id, typeof body.memberId === 'string' ? body.memberId : '');
   }
 
   @Post('qr')
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'attendance')
   qr(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
     return this.attendance.checkInQr(user.id, body);
   }
 
   @Post('check-out')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'attendance')
   checkOut(@CurrentUser() user: AuthenticatedUser, @Body() body: AttendanceDto) {
     return this.attendance.checkOut(user.id, typeof body.memberId === 'string' ? body.memberId : '');
   }
 
   @Patch(':id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'attendance')
   correct(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

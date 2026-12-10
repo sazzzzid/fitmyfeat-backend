@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { Permission } from '../constants/permissions.js';
+import { ROLE_NAMES } from '../constants/role-names.js';
 import { AUTHENTICATED_KEY } from '../decorators/authenticated.decorator.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import {
@@ -16,8 +17,12 @@ import {
 import {
   MEMBER_ACCESS_KEY,
   type MemberAccess,
+  type MemberAccessRule,
 } from '../decorators/require-member-access.decorator.js';
+import { GYM_FEATURE_KEY } from '../decorators/require-gym-feature.decorator.js';
 import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator.js';
+import type { GymFeaturePermission } from '../constants/permissions.js';
+import { isGymFeaturePermission } from '../constants/permissions.js';
 import type { AuthenticatedUser } from '../interfaces/authenticated-user.interface.js';
 
 const PERMISSION_DISABLED = 'Permission is disabled';
@@ -58,12 +63,22 @@ export class PermissionsGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(AUDIT_LOG_KEY, targets) === true) {
       return this.allowAudit(request);
     }
-    const access = this.reflector.getAllAndOverride<MemberAccess | undefined>(
+    const gymFeature = this.reflector.getAllAndOverride<GymFeaturePermission | undefined>(
+      GYM_FEATURE_KEY,
+      targets,
+    );
+    if (gymFeature) {
+      if (!request.user) {
+        throw new UnauthorizedException(SESSION_REQUIRED);
+      }
+      return this.allowOwnerGymFeature(request.user, gymFeature);
+    }
+    const access = this.reflector.getAllAndOverride<MemberAccess | MemberAccessRule | undefined>(
       MEMBER_ACCESS_KEY,
       targets,
     );
     if (access) {
-      return this.allowMemberAccess(request, access);
+      return this.allowMemberAccess(request, readMemberRule(access));
     }
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(
       REQUIRE_PERMISSION_KEY,
@@ -87,7 +102,7 @@ export class PermissionsGuard implements CanActivate {
       return this.allowPermission(request.user, 'manage_roles');
     }
     if (scope === 'gym') {
-      return this.allowPermission(request.user, 'manage_staff');
+      return this.allowOwnerGymFeature(request.user, 'audit_log');
     }
     // A missing or unknown scope is a 400 from the service, not a 403.
     return true;
@@ -95,7 +110,7 @@ export class PermissionsGuard implements CanActivate {
 
   private async allowMemberAccess(
     request: RequestWithUser,
-    access: MemberAccess,
+    rule: MemberAccessRule,
   ): Promise<boolean> {
     if (!request.user) {
       throw new UnauthorizedException(SESSION_REQUIRED);
@@ -107,10 +122,18 @@ export class PermissionsGuard implements CanActivate {
       if (staff.disabledAt) {
         throw new ForbiddenException(STAFF_DISABLED);
       }
+      const feature = await this.prisma.gymFeaturePermission.findUnique({
+        where: {
+          gymId_permission: { gymId: staff.gymId, permission: rule.feature },
+        },
+      });
+      if (!feature?.enabled) {
+        throw new ForbiddenException(PERMISSION_DISABLED);
+      }
       const allowed =
-        access === 'view'
+        rule.access === 'view'
           ? staff.canView
-          : access === 'create'
+          : rule.access === 'create'
             ? staff.canCreate
             : staff.canManage;
       if (!allowed) {
@@ -118,13 +141,66 @@ export class PermissionsGuard implements CanActivate {
       }
       return true;
     }
-    return this.allowPermission(request.user, 'manage_members');
+    return this.allowPermission(request.user, rule.feature);
+  }
+
+  private async allowOwnerGymFeature(
+    user: AuthenticatedUser,
+    feature: GymFeaturePermission,
+  ): Promise<boolean> {
+    const role = await this.prisma.role.findUnique({
+      where: { id: user.roleId },
+      select: { name: true },
+    });
+    if (role?.name !== ROLE_NAMES.gymOwner) {
+      throw new ForbiddenException(PERMISSION_DISABLED);
+    }
+    const gym = await this.prisma.gym.findUnique({
+      where: { ownerId: user.id },
+      select: { id: true },
+    });
+    if (!gym) {
+      throw new ForbiddenException(PERMISSION_DISABLED);
+    }
+    const row = await this.prisma.gymFeaturePermission.findUnique({
+      where: { gymId_permission: { gymId: gym.id, permission: feature } },
+    });
+    if (!row?.enabled) {
+      throw new ForbiddenException(PERMISSION_DISABLED);
+    }
+    return true;
   }
 
   private async allowPermission(
     user: AuthenticatedUser,
-    permission: Permission,
+    permission: string,
   ): Promise<boolean> {
+    if (isGymFeaturePermission(permission)) {
+      const role = await this.prisma.role.findUnique({
+        where: { id: user.roleId },
+        select: { name: true },
+      });
+      if (role?.name === ROLE_NAMES.gymStaff) {
+        throw new ForbiddenException(PERMISSION_DISABLED);
+      }
+      if (role?.name === ROLE_NAMES.gymOwner) {
+        const gym = await this.prisma.gym.findUnique({
+          where: { ownerId: user.id },
+          select: { id: true },
+        });
+        if (gym) {
+          const feature = await this.prisma.gymFeaturePermission.findUnique({
+            where: {
+              gymId_permission: { gymId: gym.id, permission },
+            },
+          });
+          if (!feature?.enabled) {
+            throw new ForbiddenException(PERMISSION_DISABLED);
+          }
+          return true;
+        }
+      }
+    }
     const row = await this.prisma.rolePermission.findFirst({
       where: {
         roleId: user.roleId,
@@ -136,4 +212,11 @@ export class PermissionsGuard implements CanActivate {
     }
     return true;
   }
+}
+
+function readMemberRule(value: MemberAccess | MemberAccessRule): MemberAccessRule {
+  if (typeof value === 'string') {
+    return { access: value, feature: 'manage_members' };
+  }
+  return value;
 }

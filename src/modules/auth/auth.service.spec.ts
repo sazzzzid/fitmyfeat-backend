@@ -121,6 +121,71 @@ describe('AuthService currentUser', () => {
     ).not.toHaveProperty('staff');
   });
 
+  it('omits gym screen permissions when the owner has no gym', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'imsazzid@gmail.com',
+      role: {
+        name: 'Gym_Owner',
+        permissions: [
+          { permission: { name: 'create_gym' } },
+          { permission: { name: 'manage_owner_profile' } },
+          { permission: { name: 'manage_gym_setup' } },
+          { permission: { name: 'view_plans' } },
+          { permission: { name: 'manage_gym_subscription' } },
+          { permission: { name: 'manage_members' } },
+          { permission: { name: 'manage_staff' } },
+          { permission: { name: 'manage_gym_finance' } },
+          { permission: { name: 'manage_communications' } },
+          { permission: { name: 'manage_gym_marketplace' } },
+        ],
+      },
+      gym: null,
+    });
+    await expect(
+      service.currentUser({
+        id: 'user-id',
+        email: 'imsazzid@gmail.com',
+        roleId: 'role-id',
+      }),
+    ).resolves.toMatchObject({
+      permissions: [
+        'create_gym',
+        'manage_owner_profile',
+        'manage_gym_setup',
+        'view_plans',
+        'manage_gym_subscription',
+      ],
+    });
+  });
+
+  it('uses the gym rows for an owner who has a gym and keeps other role permissions', async () => {
+    findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'owner@gym.test',
+      role: {
+        name: 'Gym_Owner',
+        permissions: [
+          { permission: { name: 'manage_members' } },
+          { permission: { name: 'view_dashboard' } },
+        ],
+      },
+      gym: {
+        featurePermissions: [{ permission: 'manage_staff' }],
+      },
+    });
+    await expect(
+      service.currentUser({
+        id: 'user-id',
+        email: 'owner@gym.test',
+        roleId: 'role-id',
+      }),
+    ).resolves.toMatchObject({
+      role: 'Gym_Owner',
+      permissions: ['view_dashboard', 'manage_staff'],
+    });
+  });
+
   it('adds staff access only when the account is a staff member', async () => {
     findUnique.mockResolvedValue({
       id: 'user-id',

@@ -10,14 +10,14 @@ export class MembershipProductsController {
   constructor(private readonly membersService: MembersService) {}
 
   @Get()
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'membership_plans')
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.membersService.listProducts(user.id);
   }
 
   @Post()
   @HttpCode(201)
-  @RequireMemberAccess('create')
+  @RequireMemberAccess('create', 'membership_plans')
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: MembershipProductDto,
@@ -27,7 +27,7 @@ export class MembershipProductsController {
 
   @Patch(':id')
   @HttpCode(200)
-  @RequireMemberAccess('manage')
+  @RequireMemberAccess('manage', 'membership_plans')
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

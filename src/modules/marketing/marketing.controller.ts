@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { Allow, IsOptional } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator.js';
+import { RequireGymFeature } from '../../common/decorators/require-gym-feature.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface.js';
 import { MarketingService } from './marketing.service.js';
 
@@ -36,7 +36,7 @@ class MarketingDto {
 }
 
 @Controller('marketing')
-@RequirePermission('manage_communications')
+@RequireGymFeature('marketing')
 export class MarketingController {
   constructor(private readonly marketing: MarketingService) {}
 

@@ -12,6 +12,8 @@ import { pageBody, searchNeedle } from '../../common/validation/list-query.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { lockGymRow } from '../../infrastructure/database/row-locks.js';
 import { StaffService } from '../staff/staff.service.js';
+import { enableGymFeatures } from '../gym-permissions/ensure-gym-feature-permissions.js';
+import { allocateMemberCode, presentMemberCode } from './member-code.js';
 import type { Entitlements } from '../subscriptions/subscription-state.js';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service.js';
 import {
@@ -21,6 +23,7 @@ import {
   parsePayment,
   parseUpdateMember,
   parseUpdateProduct,
+  paiseToRupees,
   type PaymentInput,
   type ProductValues,
 } from './member-values.js';
@@ -35,6 +38,7 @@ import {
   addDays,
   isInEffect,
   matchesMemberFilter,
+  memberStatusCounts,
   reportedStatus,
   unfreezeEnd,
   type ReportedMembershipStatus,
@@ -60,7 +64,7 @@ export interface MembershipResponse {
   status: ReportedMembershipStatus;
   productId: string;
   productName: string;
-  pricePaise: number;
+  price: number;
   durationDays: number;
   currentPeriodStart: string;
   currentPeriodEnd: string;
@@ -70,7 +74,8 @@ export interface MembershipResponse {
 export interface MemberResponse {
   id: string;
   fullName: string;
-  contact: string;
+  contact: string | null;
+  gender: 'male' | 'female' | 'other' | null;
   notes: string | null;
   leftAt: string | null;
   createdAt: string;
@@ -78,13 +83,14 @@ export interface MemberResponse {
   tags: string[];
   branchId: string | null;
   imageValue: string | null;
+  memberCode: string;
   membership: MembershipResponse | null;
 }
 
 export interface ProductResponse {
   id: string;
   name: string;
-  pricePaise: number;
+  price: number;
   durationDays: number;
   planInterval: 'monthly' | 'quarterly' | 'yearly' | null;
   benefits: string[];
@@ -114,7 +120,7 @@ export class MembersService {
     const members = await this.prisma.member.findMany({
       where: { gymId },
       include: { membership: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ memberCode: 'asc' }, { id: 'asc' }],
     });
     const listed = members
       .filter((member) =>
@@ -124,12 +130,22 @@ export class MembersService {
         (member) =>
           !needle ||
           member.fullName.toLowerCase().includes(needle) ||
-          member.contact.toLowerCase().includes(needle),
+          (member.contact ?? '').toLowerCase().includes(needle),
       )
       .filter((member) => !query.accountStatus || member.accountStatus === query.accountStatus)
       .filter((member) => !tag || member.tags.includes(tag))
       .map((member) => toMember(member, member.membership, now));
     return pageBody('members', listed, query.limit, query.cursor, (row) => row.id);
+  }
+
+  async memberSummary(ownerId: string): Promise<ReturnType<typeof memberStatusCounts>> {
+    const gymId = await this.requireActiveGym(ownerId);
+    const now = new Date();
+    const members = await this.prisma.member.findMany({
+      where: { gymId },
+      include: { membership: true },
+    });
+    return memberStatusCounts(members, now);
   }
 
   async createMember(ownerId: string, body: object, file: MemberImageFile | undefined): Promise<MemberResponse> {
@@ -161,8 +177,9 @@ export class MembersService {
           throw new BadRequestException(MEMBER_IMAGE_INVALID);
         }
         const imageValue = await writeMemberImage(id, extension, file.buffer);
+        const memberCode = await allocateMemberCode(tx, gymId);
         stored = true;
-        return tx.member.create({ data: { id, gymId, imageValue, ...values } });
+        return tx.member.create({ data: { id, gymId, imageValue, memberCode, ...values } });
       });
       return toMember(member, null, now);
     } catch (error) {
@@ -189,7 +206,14 @@ export class MembersService {
     if (!current) {
       throw new NotFoundException(MEMBER_NOT_FOUND);
     }
-    const data: { fullName?: string; contact?: string; notes?: string | null; tags?: string[]; imageValue?: string } = { ...values };
+    const data: {
+      fullName?: string;
+      contact?: string;
+      gender?: 'male' | 'female' | 'other';
+      notes?: string | null;
+      tags?: string[];
+      imageValue?: string;
+    } = { ...values };
     if (hasImage) {
       const extension = memberExtension(file);
       if (!extension) {
@@ -217,8 +241,16 @@ export class MembersService {
   async createProduct(ownerId: string, body: object): Promise<ProductResponse> {
     const values = parseCreateProduct(body);
     const gymId = await this.requireActiveGym(ownerId);
-    const product = await this.prisma.membershipProduct.create({
-      data: { gymId, ...values },
+    const product = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.membershipProduct.create({
+        data: { gymId, ...values },
+      });
+      await enableGymFeatures(tx, gymId, [
+        'manage_members',
+        'manage_staff',
+        'manage_gym_finance',
+      ]);
+      return created;
     });
     return toProduct(product);
   }
@@ -569,7 +601,7 @@ function toProduct(product: MembershipProduct): ProductResponse {
   return {
     id: product.id,
     name: product.name,
-    pricePaise: product.pricePaise,
+    price: paiseToRupees(product.pricePaise),
     durationDays: product.durationDays,
     planInterval: product.planInterval as ProductResponse['planInterval'],
     benefits: product.benefits,
@@ -585,7 +617,7 @@ function toMembership(row: Membership, now: Date): MembershipResponse {
     status: reportedStatus(row, now),
     productId: row.productId,
     productName: row.productName,
-    pricePaise: row.pricePaise,
+    price: paiseToRupees(row.pricePaise),
     durationDays: row.durationDays,
     currentPeriodStart: row.currentPeriodStart.toISOString(),
     currentPeriodEnd: row.currentPeriodEnd.toISOString(),
@@ -597,7 +629,8 @@ function toMember(
   member: {
     id: string;
     fullName: string;
-    contact: string;
+    contact: string | null;
+    gender?: 'male' | 'female' | 'other' | null;
     notes: string | null;
     leftAt: Date | null;
     createdAt: Date;
@@ -605,6 +638,7 @@ function toMember(
     tags?: string[];
     branchId?: string | null;
     imageValue?: string | null;
+    memberCode: string;
   },
   membership: Membership | null,
   now: Date,
@@ -613,6 +647,7 @@ function toMember(
     id: member.id,
     fullName: member.fullName,
     contact: member.contact,
+    gender: member.gender ?? null,
     notes: member.notes,
     leftAt: member.leftAt?.toISOString() ?? null,
     createdAt: member.createdAt.toISOString(),
@@ -620,6 +655,7 @@ function toMember(
     tags: member.tags ?? [],
     branchId: member.branchId ?? null,
     imageValue: member.imageValue ?? null,
+    memberCode: presentMemberCode(member.memberCode),
     membership: membership ? toMembership(membership, now) : null,
   };
 }

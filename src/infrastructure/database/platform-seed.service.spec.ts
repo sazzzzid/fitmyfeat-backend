@@ -92,6 +92,9 @@ describe('PlatformSeedService Phase 4 defaults', () => {
         return data;
       },
     },
+    gym: {
+      findMany: async () => [],
+    },
   };
   const config = {
     get: (key: string) =>

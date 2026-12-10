@@ -19,6 +19,7 @@ import { MarketplaceModule } from './modules/marketplace/marketplace.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { MemberSupportModule } from './modules/member-support/member-support.module.js';
 import { GymsModule } from './modules/gyms/gyms.module.js';
+import { GymPermissionsModule } from './modules/gym-permissions/gym-permissions.module.js';
 import { OnboardingModule } from './modules/onboarding/onboarding.module.js';
 import { OperationsModule } from './modules/operations/operations.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
@@ -53,6 +54,7 @@ import { WebsitesModule } from './modules/websites/websites.module.js';
     RolesModule,
     OwnerProfilesModule,
     GymsModule,
+    GymPermissionsModule,
     GymOverviewModule,
     AttendanceModule,
     LeadsModule,

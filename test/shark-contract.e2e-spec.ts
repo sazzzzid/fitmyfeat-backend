@@ -122,7 +122,7 @@ describe('shark contract additions', () => {
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Monthly', pricePaise: 1000, durationDays: 30 })
+      .send({ name: 'Monthly', price: 10, durationDays: 30 })
       .expect(201);
     const ann = await postMember(server(), owner.token, { fullName: 'Ann Zee', contact: '111222' }).expect(201);
     const bob = await postMember(server(), owner.token, { fullName: 'Bob Zee', contact: '333444' }).expect(201);
@@ -135,7 +135,7 @@ describe('shark contract additions', () => {
         .set(as(owner.token))
         .send({
           productId: product.body.id,
-          amountReceivedPaise: 400,
+          amountReceived: 4,
           paidOn,
           method: 'cash',
         })
@@ -482,7 +482,7 @@ describe('shark contract additions', () => {
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Week', pricePaise: 1000, durationDays: 30 })
+      .send({ name: 'Week', price: 10, durationDays: 30 })
       .expect(201);
     const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '55555555' }).expect(201);
     await request(server())
@@ -490,7 +490,7 @@ describe('shark contract additions', () => {
       .set(as(owner.token))
       .send({
         productId: product.body.id,
-        amountReceivedPaise: 100,
+        amountReceived: 1,
         paidOn: '2026-11-23',
         method: 'cash',
       })

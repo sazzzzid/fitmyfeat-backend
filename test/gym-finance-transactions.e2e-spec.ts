@@ -80,8 +80,8 @@ describe('GET /gym-finance/transactions', () => {
   async function memberWithMembership(
     token: string,
     fullName: string,
-    product: { name: string; pricePaise: number },
-    payment: { amountReceivedPaise: number; paidOn: string; method: string },
+    product: { name: string; price: number },
+    payment: { amountReceived: number; paidOn: string; method: string },
   ) {
     const created = await request(server())
       .post('/membership-products')
@@ -161,14 +161,14 @@ describe('GET /gym-finance/transactions', () => {
     const asha = await memberWithMembership(
       owner.token,
       'Asha Rao',
-      { name: 'Monthly', pricePaise: 1000 },
-      { amountReceivedPaise: 400, paidOn: '2026-11-10', method: 'cash' },
+      { name: 'Monthly', price: 10 },
+      { amountReceived: 4, paidOn: '2026-11-10', method: 'cash' },
     );
     await memberWithMembership(
       owner.token,
       'Bob Iyer',
-      { name: 'Quarterly', pricePaise: 2700 },
-      { amountReceivedPaise: 900, paidOn: '2026-11-30', method: 'card' },
+      { name: 'Quarterly', price: 27 },
+      { amountReceived: 9, paidOn: '2026-11-30', method: 'card' },
     );
     await addPayment(asha, { amount: 700, paidOn: '2026-11-20', method: 'upi', createdAt: TIE });
     await addPayment(asha, { amount: 700, paidOn: '2026-11-20', method: 'card', createdAt: TIE });
@@ -183,8 +183,8 @@ describe('GET /gym-finance/transactions', () => {
     await memberWithMembership(
       other.token,
       'Asha Other',
-      { name: 'Monthly', pricePaise: 1000 },
-      { amountReceivedPaise: 999, paidOn: '2026-11-20', method: 'cash' },
+      { name: 'Monthly', price: 10 },
+      { amountReceived: 9.99, paidOn: '2026-11-20', method: 'cash' },
     );
     await addExpense(other.gymId, { category: 'Rent', amount: 888, paidOn: '2026-11-20', notes: 'Asha' });
   });

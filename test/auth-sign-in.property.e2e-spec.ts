@@ -8,6 +8,7 @@ import {
   resetPlatform,
   type GymPlatform,
 } from './helpers/gym-platform.js';
+import { randomGymCode } from '../src/modules/gyms/gym-code.js';
 
 const statuses = ['none', 'setup_in_progress', 'pending', 'active'] as const;
 
@@ -60,6 +61,7 @@ describe('sign-in properties', () => {
                 contact: status === 'setup_in_progress' ? null : '555',
                 timing: status === 'setup_in_progress' ? null : '9-5',
                 logoValue: status === 'setup_in_progress' ? null : 'logo',
+                gymCode: randomGymCode(),
               },
             });
             expect(gym.status).toBe(status);

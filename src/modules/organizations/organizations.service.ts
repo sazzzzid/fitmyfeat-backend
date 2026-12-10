@@ -15,6 +15,13 @@ import {
 import { classifyEmail } from '../../common/validation/email-address.js';
 import { isUniqueViolation } from '../../infrastructure/database/prisma-error.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { ensureGymFeaturePermissions } from '../gym-permissions/ensure-gym-feature-permissions.js';
+import {
+  GYM_CODE_UNAVAILABLE,
+  allocateGymCode,
+  isGymCodeCollision,
+  isOwnerIdCollision,
+} from '../gyms/gym-code.js';
 import {
   OPTIONAL_PROFILE_FIELDS,
   parseOptionalProfileValue,
@@ -76,6 +83,7 @@ export class OrganizationsService {
       id: gym.id,
       status: gym.status,
       gymName: gym.gymName,
+      gymCode: gym.gymCode,
       ownerEmail: gym.owner.email,
       verifiedAt: iso(gym.verifiedAt),
       submittedAt: iso(gym.submittedAt),
@@ -99,21 +107,31 @@ export class OrganizationsService {
       timing: requiredText(body.timing),
       ...optionalFields(body),
     };
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const gym = await tx.gym.create({ data, include: profileInclude });
-        await writeAudit(tx, actorId, gym.id, 'organization_created', {
-          status: gym.status,
-          ownerEmail: gym.owner.email,
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const gym = await tx.gym.create({
+            data: { ...data, gymCode: await allocateGymCode(tx) },
+            include: profileInclude,
+          });
+          await ensureGymFeaturePermissions(tx, gym.id);
+          await writeAudit(tx, actorId, gym.id, 'organization_created', {
+            status: gym.status,
+            ownerEmail: gym.owner.email,
+          });
+          return toProfile(gym);
         });
-        return toProfile(gym);
-      });
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new ConflictException(GYM_ALREADY_EXISTS);
+      } catch (error) {
+        if (isOwnerIdCollision(error)) {
+          throw new ConflictException(GYM_ALREADY_EXISTS);
+        }
+        if (isGymCodeCollision(error)) {
+          continue;
+        }
+        throw error;
       }
-      throw error;
     }
+    throw new ConflictException(GYM_CODE_UNAVAILABLE);
   }
 
   async get(id: string) {
@@ -438,6 +456,7 @@ function toProfile(gym: GymProfile) {
     contactEmail: gym.contactEmail,
     description: gym.description,
     mapsUrl: gym.mapsUrl,
+    gymCode: gym.gymCode,
     ownerEmail: gym.owner.email,
     ownerDisplayName: gym.owner.ownerProfile?.displayName ?? null,
     verifiedAt: iso(gym.verifiedAt),

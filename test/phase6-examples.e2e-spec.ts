@@ -84,7 +84,7 @@ describe('phase 6 acceptance examples', () => {
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Week', pricePaise: 1000, durationDays: 7 })
+      .send({ name: 'Week', price: 10, durationDays: 7 })
       .expect(201);
     const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '55555555' }).expect(201);
     await request(server())
@@ -92,7 +92,7 @@ describe('phase 6 acceptance examples', () => {
       .set(as(owner.token))
       .send({
         productId: product.body.id,
-        amountReceivedPaise: 1000,
+        amountReceived: 10,
         paidOn: '2026-11-23',
         method: 'cash',
       })

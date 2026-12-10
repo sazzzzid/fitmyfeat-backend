@@ -2134,7 +2134,20 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 
 ## 73.3 Access
 
-Every module route requires `manage_plans`. An archived organization cannot receive an exception. A deactivated module is unavailable even when a plan or an exception would otherwise grant it. A deny exception overrides a plan grant.
+The user removed the module administration routes on 2026-12-09. Do not add them back. Gym feature permissions are the manual per-gym switch.
+
+These routes must not exist:
+
+```text
+GET    /modules
+PATCH  /modules/:code
+PUT    /modules/:code/plans/:planCode
+GET    /organizations/:id/modules
+PUT    /organizations/:id/modules/:code
+DELETE /organizations/:id/modules/:code
+```
+
+Stored module rows may remain for the onboarding plan read. They do not turn gym permissions on or off.
 
 ---
 

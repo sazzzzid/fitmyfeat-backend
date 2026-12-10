@@ -17,6 +17,7 @@ import {
   parseExtensionDays,
 } from './membership-rules.js';
 import { addDays, reportedStatus } from './membership-state.js';
+import { paiseToRupees } from './member-values.js';
 import { MembersService } from './members.service.js';
 
 const GYM_NOT_ACTIVE = 'Member management requires an active gym';
@@ -192,7 +193,7 @@ export class MembershipRecordsService {
       plans: payments.map((payment) => ({
         action: payment.action,
         productName: payment.product.name,
-        pricePaise: payment.listPricePaise,
+        price: paiseToRupees(payment.listPricePaise),
         paidOn: payment.paidOn.toISOString().slice(0, 10),
         createdAt: payment.createdAt.toISOString(),
       })),

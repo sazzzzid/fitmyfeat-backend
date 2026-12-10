@@ -74,12 +74,18 @@ describe('PermissionsGuard staff access', () => {
   const getAllAndOverride = vi.fn();
   const findFirst = vi.fn();
   const findStaff = vi.fn();
+  const findRole = vi.fn();
+  const findGym = vi.fn();
+  const findFeature = vi.fn();
   let user: { id: string; email: string; roleId: string } | undefined;
   const guard = new PermissionsGuard(
     { getAllAndOverride } as never,
     {
       rolePermission: { findFirst },
       staffMember: { findUnique: findStaff },
+      role: { findUnique: findRole },
+      gym: { findUnique: findGym },
+      gymFeaturePermission: { findUnique: findFeature },
     } as never,
   );
   const context = {
@@ -95,6 +101,11 @@ describe('PermissionsGuard staff access', () => {
     getAllAndOverride.mockReset();
     findFirst.mockReset();
     findStaff.mockReset();
+    findRole.mockReset();
+    findGym.mockReset();
+    findFeature.mockReset();
+    findRole.mockResolvedValue({ name: 'Super_Admin' });
+    findFeature.mockResolvedValue({ enabled: true });
   });
 
   function metadata(values: Record<string, unknown>) {
@@ -104,6 +115,7 @@ describe('PermissionsGuard staff access', () => {
   it('allows a staff flag that is on and rejects one that is off', async () => {
     metadata({ [MEMBER_ACCESS_KEY]: 'view' });
     findStaff.mockResolvedValue({
+      gymId: 'gym-id',
       canView: true,
       canCreate: false,
       canManage: false,
@@ -111,6 +123,7 @@ describe('PermissionsGuard staff access', () => {
     });
     await expect(guard.canActivate(context)).resolves.toBe(true);
     findStaff.mockResolvedValue({
+      gymId: 'gym-id',
       canView: false,
       canCreate: true,
       canManage: true,
@@ -122,6 +135,7 @@ describe('PermissionsGuard staff access', () => {
   it('rejects a disabled staff account even when the flag is on', async () => {
     metadata({ [MEMBER_ACCESS_KEY]: 'manage' });
     findStaff.mockResolvedValue({
+      gymId: 'gym-id',
       canView: true,
       canCreate: true,
       canManage: true,
@@ -129,6 +143,20 @@ describe('PermissionsGuard staff access', () => {
     });
     await expect(guard.canActivate(context)).rejects.toThrow('Staff account is disabled');
     expect(findFirst).not.toHaveBeenCalled();
+    expect(findFeature).not.toHaveBeenCalled();
+  });
+
+  it('rejects a staff member when the gym feature is off', async () => {
+    metadata({ [MEMBER_ACCESS_KEY]: 'view' });
+    findStaff.mockResolvedValue({
+      gymId: 'gym-id',
+      canView: true,
+      canCreate: true,
+      canManage: true,
+      disabledAt: null,
+    });
+    findFeature.mockResolvedValue({ enabled: false });
+    await expect(guard.canActivate(context)).rejects.toThrow('Permission is disabled');
   });
 
   it('uses manage_members for a caller who is not staff', async () => {
@@ -141,5 +169,33 @@ describe('PermissionsGuard staff access', () => {
     expect(findFirst).toHaveBeenCalledWith({
       where: { roleId: 'role-id', permission: { name: 'manage_members' } },
     });
+  });
+
+  it('uses the gym row for an owner who already has a gym', async () => {
+    metadata({ [REQUIRE_PERMISSION_KEY]: 'manage_members' });
+    findRole.mockResolvedValue({ name: 'Gym_Owner' });
+    findGym.mockResolvedValue({ id: 'gym-id' });
+    findFeature.mockResolvedValue({ enabled: true });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(findFirst).not.toHaveBeenCalled();
+    findFeature.mockResolvedValue(null);
+    await expect(guard.canActivate(context)).rejects.toThrow('Permission is disabled');
+  });
+
+  it('keeps the role check for an owner who has no gym', async () => {
+    metadata({ [REQUIRE_PERMISSION_KEY]: 'create_gym' });
+    findRole.mockResolvedValue({ name: 'Gym_Owner' });
+    findGym.mockResolvedValue(null);
+    findFirst.mockResolvedValue({ enabled: true });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(findFeature).not.toHaveBeenCalled();
+  });
+
+  it('does not let staff through an owner permission when the gym feature is on', async () => {
+    metadata({ [REQUIRE_PERMISSION_KEY]: 'manage_staff' });
+    findRole.mockResolvedValue({ name: 'Gym_Staff' });
+    await expect(guard.canActivate(context)).rejects.toThrow('Permission is disabled');
+    expect(findFeature).not.toHaveBeenCalled();
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });

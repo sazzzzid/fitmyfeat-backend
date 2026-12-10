@@ -41,7 +41,7 @@ const RUN_LIMIT = 100;
 type MemberRow = {
   id: string;
   fullName: string;
-  contact: string;
+  contact: string | null;
   createdAt: Date;
   leftAt: Date | null;
   membership: Membership | null;
@@ -172,7 +172,7 @@ export class CommunicationsService {
     }
     const now = new Date();
     const rendered = this.render(template.body, gym.gymName, member);
-    const delivery = deliveryFor(template.channel, member.contact);
+    const delivery = deliveryFor(template.channel, member.contact ?? '');
     const row = await this.prisma.message.create({
       data: {
         gymId: gym.id,
@@ -286,7 +286,7 @@ export class CommunicationsService {
     const batch = due.slice(0, RUN_LIMIT);
     let stored = 0;
     for (const item of batch) {
-      const delivery = deliveryFor(item.channel, item.member.contact);
+      const delivery = deliveryFor(item.channel, item.member.contact ?? '');
       try {
         await this.prisma.message.create({
           data: {

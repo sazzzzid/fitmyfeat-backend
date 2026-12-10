@@ -399,7 +399,7 @@ export class FinanceService {
         unpaidPaise: number;
         productName: string | null;
         dueOn: string | null;
-        membershipStatus: 'active' | 'frozen' | 'expired' | 'none';
+        membershipStatus: 'active' | 'expiringSoon' | 'frozen' | 'expired' | 'none';
       }
     >();
     for (const row of rows) {
@@ -696,7 +696,7 @@ function membershipDetail(
 ): {
   productName: string | null;
   dueOn: string | null;
-  membershipStatus: 'active' | 'frozen' | 'expired' | 'none';
+  membershipStatus: 'active' | 'expiringSoon' | 'frozen' | 'expired' | 'none';
 } {
   if (!membership) {
     return { productName: null, dueOn: null, membershipStatus: 'none' };

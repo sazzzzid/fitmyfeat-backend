@@ -9,6 +9,9 @@ export const TRANSFER_UNAVAILABLE = 'Branch transfer is not available';
 export const ACCOUNT_STATUSES = ['active', 'inactive', 'suspended'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
+export const MEMBER_GENDERS = ['male', 'female', 'other'] as const;
+export type MemberGenderName = (typeof MEMBER_GENDERS)[number];
+
 const TAG = /^[\w .,&-]{1,40}$/;
 const IMPORT_LIMIT = 100;
 export const DOCUMENT_LIMIT_COUNT = 10;
@@ -36,6 +39,13 @@ export function parseAccountStatus(value: unknown): AccountStatus {
   throw invalid();
 }
 
+export function parseGender(value: unknown): MemberGenderName {
+  if (typeof value === 'string' && (MEMBER_GENDERS as readonly string[]).includes(value)) {
+    return value as MemberGenderName;
+  }
+  throw invalid();
+}
+
 export function parseNoteBody(value: unknown): string {
   if (typeof value !== 'string' || value.length < 1 || value.length > 1000) {
     throw invalid();
@@ -46,6 +56,7 @@ export function parseNoteBody(value: unknown): string {
 export interface ImportRow {
   fullName: string;
   contact: string;
+  gender: MemberGenderName;
   notes: string | null;
   tags: string[];
   allowDuplicateContact: boolean;
@@ -68,6 +79,7 @@ export function parseImport(body: object): ImportRow[] {
     return {
       fullName: requiredText(item.fullName, 100),
       contact: requiredText(item.contact, 254),
+      gender: parseGender(item.gender),
       notes: item.notes === undefined || item.notes === null ? null : requiredText(item.notes, 1000),
       tags: item.tags === undefined ? [] : parseTags(item.tags),
       allowDuplicateContact: allow,

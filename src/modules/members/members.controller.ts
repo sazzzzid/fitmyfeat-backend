@@ -39,6 +39,12 @@ export class MembersController {
     return this.records.exportMembers(user.id, query.accountStatus);
   }
 
+  @Get('summary')
+  @RequireMemberAccess('view')
+  summary(@CurrentUser() user: AuthenticatedUser) {
+    return this.membersService.memberSummary(user.id);
+  }
+
   @Post()
   @HttpCode(201)
   @RequireMemberAccess('create')

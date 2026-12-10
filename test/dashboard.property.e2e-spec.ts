@@ -9,6 +9,7 @@ import {
   resetPlatform,
   type GymPlatform,
 } from './helpers/gym-platform.js';
+import { randomGymCode } from '../src/modules/gyms/gym-code.js';
 
 describe('dashboard counts', () => {
   let platform: GymPlatform;
@@ -59,7 +60,7 @@ describe('dashboard counts', () => {
             const status = statuses[index];
             if (status) {
               await platform.prisma.gym.create({
-                data: { ownerId: user.id, status },
+                data: { ownerId: user.id, status, gymCode: randomGymCode() },
               });
             }
           }

@@ -47,7 +47,7 @@ describe('attendance', () => {
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Monthly', pricePaise: 100, planInterval: 'monthly' })
+      .send({ name: 'Monthly', price: 1, planInterval: 'monthly' })
       .expect(201);
     const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555-0100' }).expect(201);
     await request(server())
@@ -61,7 +61,7 @@ describe('attendance', () => {
       .set(as(owner.token))
       .send({
         productId: product.body.id,
-        amountReceivedPaise: 100,
+        amountReceived: 1,
         paidOn: '2026-11-29',
         method: 'cash',
       })

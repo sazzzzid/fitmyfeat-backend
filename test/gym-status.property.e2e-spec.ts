@@ -10,6 +10,7 @@ import {
   signIn,
   type GymPlatform,
 } from './helpers/gym-platform.js';
+import { randomGymCode } from '../src/modules/gyms/gym-code.js';
 
 const value = fc.string({
   minLength: 1,
@@ -143,6 +144,7 @@ describe('gym status transitions', () => {
               contact: 'Other',
               timing: 'Other',
               logoValue: 'Other',
+              gymCode: randomGymCode(),
             },
           });
           await request(server)

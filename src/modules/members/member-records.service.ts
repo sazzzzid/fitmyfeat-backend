@@ -12,6 +12,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { StaffService } from '../staff/staff.service.js';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { documentFile, documentPath, removeMemberDocument, writeMemberDocument, type DocumentFile } from './member-documents.js';
+import { allocateMemberCode, presentMemberCode } from './member-code.js';
 import {
   DOCUMENT_INVALID,
   DOCUMENT_LIMIT,
@@ -24,6 +25,7 @@ import {
   parseNoteBody,
 } from './member-record-rules.js';
 import { reportedStatus } from './membership-state.js';
+import { paiseToRupees } from './member-values.js';
 
 const GYM_NOT_ACTIVE = 'Member management requires an active gym';
 const MEMBER_NOT_FOUND = 'Member was not found';
@@ -230,8 +232,10 @@ export class MemberRecordsService {
             gymId,
             fullName: row.fullName,
             contact: row.contact,
+            gender: row.gender,
             notes: row.notes,
             tags: row.tags,
+            memberCode: await allocateMemberCode(tx, gymId),
           },
         });
       }
@@ -245,17 +249,19 @@ export class MemberRecordsService {
     const members = await this.prisma.member.findMany({
       where: { gymId, ...(status ? { accountStatus: status } : {}), leftAt: null },
       include: { membership: true, branch: { select: { name: true } } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ memberCode: 'asc' }, { id: 'asc' }],
       take: EXPORT_LIMIT,
     });
     const now = new Date();
     const lines = [
-      'id,fullName,contact,accountStatus,tags,branch,membershipStatus,productName',
+      'id,memberCode,fullName,contact,gender,accountStatus,tags,branch,membershipStatus,productName',
       ...members.map((member) =>
         [
           member.id,
+          presentMemberCode(member.memberCode),
           member.fullName,
-          member.contact,
+          member.contact ?? '',
+          member.gender ?? '',
           member.accountStatus,
           member.tags.join('|'),
           member.branch?.name ?? '',
@@ -286,12 +292,14 @@ export class MemberRecordsService {
       id: member.id,
       fullName: member.fullName,
       contact: member.contact,
+      gender: member.gender,
       notes: member.notes,
       leftAt: member.leftAt?.toISOString() ?? null,
       createdAt: member.createdAt.toISOString(),
       accountStatus: member.accountStatus,
       tags: member.tags,
       imageValue: member.imageValue,
+      memberCode: presentMemberCode(member.memberCode),
       branch: member.branch,
       membership: member.membership
         ? {
@@ -299,7 +307,7 @@ export class MemberRecordsService {
             status: reportedStatus(member.membership, new Date()),
             productId: member.membership.productId,
             productName: member.membership.productName,
-            pricePaise: member.membership.pricePaise,
+            price: paiseToRupees(member.membership.pricePaise),
             durationDays: member.membership.durationDays,
             currentPeriodStart: member.membership.currentPeriodStart.toISOString(),
             currentPeriodEnd: member.membership.currentPeriodEnd.toISOString(),

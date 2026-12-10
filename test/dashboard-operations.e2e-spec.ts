@@ -128,7 +128,7 @@ describe('super admin operations dashboard', () => {
     await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Monthly', pricePaise: 1000, durationDays: 30 })
+      .send({ name: 'Monthly', price: 10, durationDays: 30 })
       .expect(201);
     await postMember(server(), owner.token, { fullName: 'Ann Zee', contact: '111222' }).expect(201);
     await request(server())

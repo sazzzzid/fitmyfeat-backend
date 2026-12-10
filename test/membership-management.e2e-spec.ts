@@ -14,7 +14,7 @@ describe('membership management', () => {
 
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const payment = { amountReceivedPaise: 100, paidOn: '2026-11-29', method: 'cash' };
+  const payment = { amountReceived: 1, paidOn: '2026-11-29', method: 'cash' };
 
   beforeAll(async () => {
     await applyMigrations();
@@ -52,7 +52,7 @@ describe('membership management', () => {
       .set(as(owner.token))
       .send({
         name: 'Yearly',
-        pricePaise: 120000,
+        price: 1200,
         planInterval: 'yearly',
         benefits: ['Cardio'],
         rules: 'No freeze during the first 30 days.',
@@ -66,7 +66,7 @@ describe('membership management', () => {
     const monthly = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Monthly', pricePaise: 20000, planInterval: 'monthly' })
+      .send({ name: 'Monthly', price: 200, planInterval: 'monthly' })
       .expect(201);
 
     const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555-0100' }).expect(201);
@@ -78,7 +78,7 @@ describe('membership management', () => {
     const premium = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
-      .send({ name: 'Premium', pricePaise: 200000, planInterval: 'yearly' })
+      .send({ name: 'Premium', price: 2000, planInterval: 'yearly' })
       .expect(201);
     await request(server())
       .post(`/members/${member.body.id}/membership/downgrade`)

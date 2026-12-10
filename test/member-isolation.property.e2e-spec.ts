@@ -63,7 +63,7 @@ describe('member gym isolation', () => {
         const product = await request(server)
           .post('/membership-products')
           .set('Authorization', `Bearer ${first.token}`)
-          .send({ name: 'Monthly', pricePaise: 100, durationDays: 30 })
+          .send({ name: 'Monthly', price: 1, durationDays: 30 })
           .expect(201);
         const before = await platform.prisma.member.findUniqueOrThrow({
           where: { id: member.body.id },

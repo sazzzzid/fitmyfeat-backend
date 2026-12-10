@@ -245,6 +245,11 @@ export function fakeSubscriptionPrisma(store: FakeStore): PrismaService {
       },
     },
     $queryRaw: async () => [],
+    gymFeaturePermission: {
+      findMany: async () => [],
+      createMany: async () => ({ count: 0 }),
+      updateMany: async () => ({ count: 0 }),
+    },
   };
   client.$transaction = async (callback: (tx: unknown) => Promise<unknown>) =>
     callback(client);

@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { parseTags } from './member-record-rules.js';
+import { parseGender, parseTags, type MemberGenderName } from './member-record-rules.js';
 import {
   durationForInterval,
   parseBenefits,
@@ -12,6 +12,7 @@ export const MEMBER_VALUES_INVALID = 'Member values are not valid';
 export const PRODUCT_VALUES_INVALID = 'Membership product values are not valid';
 
 const MAX_INT = 2_147_483_647;
+const PAISE_PER_RUPEE = 100;
 const NOT_ONLY_WHITESPACE = /[^ \t\r\n]/;
 
 export const PAYMENT_INVALID = 'Payment is not valid';
@@ -39,6 +40,7 @@ export interface PaymentInput {
 export interface MemberValues {
   fullName: string;
   contact: string;
+  gender: MemberGenderName;
   notes: string | null;
   tags?: string[];
 }
@@ -75,6 +77,7 @@ export function parseCreateMember(body: object): CreateMemberInput {
   return {
     fullName: record.fullName,
     contact: record.contact,
+    gender: parseGender(record.gender),
     notes: parseNotes(record.notes, true),
     allowDuplicateContact: record.allowDuplicateContact === true || record.allowDuplicateContact === 'true',
     ...(tags === undefined ? {} : { tags }),
@@ -96,6 +99,9 @@ export function parseUpdateMember(body: object, allowEmpty = false): Partial<Mem
     }
     values.contact = record.contact;
   }
+  if (record.gender !== undefined) {
+    values.gender = parseGender(record.gender);
+  }
   if (record.notes !== undefined) {
     values.notes = parseNotes(record.notes, false);
   }
@@ -112,7 +118,8 @@ export function parseCreateProduct(body: object): ProductValues {
   const record = body as Record<string, unknown>;
   const planInterval = parsePlanInterval(record.planInterval);
   const durationDays = durationFrom(record.durationDays, planInterval);
-  if (!isName(record.name, 64) || !isPrice(record.pricePaise) || durationDays === undefined) {
+  const pricePaise = rupeesToPaise(record.price);
+  if (!isName(record.name, 64) || pricePaise === undefined || durationDays === undefined) {
     throw invalidProduct();
   }
   if (record.isActive !== undefined && typeof record.isActive !== 'boolean') {
@@ -122,7 +129,7 @@ export function parseCreateProduct(body: object): ProductValues {
   const rules = record.rules === undefined ? undefined : parseRules(record.rules);
   return {
     name: record.name,
-    pricePaise: record.pricePaise,
+    pricePaise,
     durationDays,
     isActive: record.isActive ?? true,
     ...(planInterval === undefined ? {} : { planInterval }),
@@ -140,11 +147,12 @@ export function parseUpdateProduct(body: object): Partial<ProductValues> {
     }
     values.name = record.name;
   }
-  if (record.pricePaise !== undefined) {
-    if (!isPrice(record.pricePaise)) {
+  if (record.price !== undefined) {
+    const pricePaise = rupeesToPaise(record.price);
+    if (pricePaise === undefined) {
       throw invalidProduct();
     }
-    values.pricePaise = record.pricePaise;
+    values.pricePaise = pricePaise;
   }
   if (record.durationDays !== undefined || record.planInterval !== undefined) {
     const planInterval = parsePlanInterval(record.planInterval);
@@ -229,13 +237,19 @@ function isName(value: unknown, max: number): value is string {
   );
 }
 
-function isPrice(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= MAX_INT
-  );
+export function paiseToRupees(paise: number): number {
+  return paise / PAISE_PER_RUPEE;
+}
+
+function rupeesToPaise(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
+  const paise = Math.round(value * PAISE_PER_RUPEE);
+  if (Math.abs(value * PAISE_PER_RUPEE - paise) > 0.000_001 || paise > MAX_INT) {
+    return undefined;
+  }
+  return paise;
 }
 
 function isDuration(value: unknown): value is number {
@@ -254,7 +268,8 @@ const PAID_ON = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function parsePayment(body: object): PaymentInput {
   const record = body as Record<string, unknown>;
-  if (!isPrice(record.amountReceivedPaise) || !isMethod(record.method)) {
+  const amountReceivedPaise = rupeesToPaise(record.amountReceived);
+  if (amountReceivedPaise === undefined || !isMethod(record.method)) {
     throw invalidPayment();
   }
   const paidOn = parsePaidOn(record.paidOn);
@@ -262,7 +277,7 @@ export function parsePayment(body: object): PaymentInput {
     throw invalidPayment();
   }
   return {
-    amountReceivedPaise: record.amountReceivedPaise,
+    amountReceivedPaise,
     paidOn,
     method: record.method,
   };

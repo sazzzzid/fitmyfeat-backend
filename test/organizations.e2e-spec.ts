@@ -163,7 +163,7 @@ describe('organization management', () => {
     await request(server())
       .post('/members')
       .set(as(owner))
-      .send({ fullName: 'Ann Zee', contact: '111222' })
+      .send({ fullName: 'Ann Zee', contact: '111222', gender: 'female' })
       .expect(409)
       .expect({ statusCode: 409, message: 'Member management requires an active gym' });
     const operations = await request(server())

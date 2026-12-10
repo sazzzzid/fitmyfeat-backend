@@ -52,12 +52,14 @@ function createHarness(store: Store) {
         fullName: data.fullName ?? '',
         contact: data.contact ?? '',
         notes: data.notes ?? null,
+        gender: data.gender ?? null,
         leftAt: null,
         accountStatus: data.accountStatus ?? 'active',
         tags: data.tags ?? [],
         branchId: data.branchId ?? null,
         attendanceCode: data.attendanceCode ?? null,
         imageValue: data.imageValue ?? null,
+        memberCode: data.memberCode ?? '0001',
         createdAt: new Date(),
       };
       store.members.push(row);
@@ -77,11 +79,13 @@ function createHarness(store: Store) {
       Object.assign(row, data);
       return { count: 1 };
     },
-    findMany: async () =>
-      store.members.map((row) => ({
-        ...row,
-        membership: store.memberships.find((item) => item.memberId === row.id) ?? null,
-      })),
+    findMany: async ({ where }: { where?: { gymId?: string } } = {}) =>
+      store.members
+        .filter((row) => where?.gymId === undefined || row.gymId === where.gymId)
+        .map((row) => ({
+          ...row,
+          membership: store.memberships.find((item) => item.memberId === row.id) ?? null,
+        })),
     findFirst: async ({
       where,
     }: {
@@ -210,6 +214,11 @@ function createHarness(store: Store) {
       create: async ({ data }: { data: Record<string, unknown> }) => data,
     },
     $queryRaw: async () => [],
+    gymFeaturePermission: {
+      findMany: async () => [],
+      createMany: async () => ({ count: 0 }),
+      updateMany: async () => ({ count: 0 }),
+    },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(client),
   };
   const gyms = {
@@ -270,10 +279,10 @@ describe('MembersService', () => {
     vi.useRealTimers();
   });
 
-  const body = { fullName: 'Asha Rao', contact: '555-0100' };
+  const body = { fullName: 'Asha Rao', contact: '555-0100', gender: 'female' };
   const image = { buffer: Buffer.alloc(1), mimetype: 'image/png', size: 1 };
   const payment = {
-    amountReceivedPaise: 100,
+    amountReceived: 1,
     paidOn: '2026-11-22',
     method: 'cash' as const,
   };
@@ -304,6 +313,7 @@ describe('MembersService', () => {
     const open = store({ maxMembers: null });
     const service = createHarness(open);
     const created = await service.createMember('owner', body, image);
+    expect(created.memberCode).toBe('MEM-0001');
     expect(created.membership).toBeNull();
     open.maxMembers = 0;
     const updated = await service.updateMember('owner', created.id, { contact: '555-0199' });
@@ -318,6 +328,7 @@ describe('MembersService', () => {
       gymId: '33333333-3333-4333-8333-333333333333',
       fullName: 'Other',
       contact: '1',
+      gender: null,
       notes: null,
       leftAt: null,
       accountStatus: 'active',
@@ -325,6 +336,7 @@ describe('MembersService', () => {
       branchId: null,
       attendanceCode: null,
       imageValue: null,
+      memberCode: '0002',
       createdAt: NOW,
     });
     await expect(createHarness(data).updateMember('owner', OTHER, { fullName: 'Nope' })).rejects.toThrow(
@@ -339,14 +351,14 @@ describe('MembersService', () => {
     const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Monthly',
-      pricePaise: 100,
+      price: 1,
       durationDays: 30,
     });
     const assigned = await service.assign('owner', member.id, sale(product.id));
     expect(assigned.membership).toMatchObject({
       status: 'active',
       productName: 'Monthly',
-      pricePaise: 100,
+      price: 1,
       durationDays: 30,
       currentPeriodStart: NOW.toISOString(),
       currentPeriodEnd: at(30).toISOString(),
@@ -362,7 +374,7 @@ describe('MembersService', () => {
     const renewed = await service.renew('owner', member.id, payment);
     expect(renewed.membership).toMatchObject({
       productName: 'Monthly Plus',
-      pricePaise: 250,
+      price: 2.5,
       currentPeriodStart: NOW.toISOString(),
       currentPeriodEnd: at(60).toISOString(),
     });
@@ -386,7 +398,7 @@ describe('MembersService', () => {
     const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Weekly',
-      pricePaise: 50,
+      price: 0.5,
       durationDays: 10,
     });
     await service.assign('owner', member.id, sale(product.id));
@@ -421,7 +433,7 @@ describe('MembersService', () => {
     const member = await service.createMember('owner', body, image);
     const product = await service.createProduct('owner', {
       name: 'Monthly',
-      pricePaise: 100,
+      price: 1,
       durationDays: 30,
       isActive: false,
     });
@@ -430,11 +442,11 @@ describe('MembersService', () => {
     );
     await service.updateProduct('owner', product.id, { isActive: true });
     await service.assign('owner', member.id, sale(product.id));
-    await service.updateProduct('owner', product.id, { name: 'Changed', pricePaise: 9 });
+    await service.updateProduct('owner', product.id, { name: 'Changed', price: 0.09 });
     const listed = await service.listMembers('owner');
     expect(listed.members[0]?.membership).toMatchObject({
       productName: 'Monthly',
-      pricePaise: 100,
+      price: 1,
     });
   });
 
@@ -444,12 +456,12 @@ describe('MembersService', () => {
     const member = await service.createMember('owner', body, image);
     const monthly = await service.createProduct('owner', {
       name: 'Monthly',
-      pricePaise: 100,
+      price: 1,
       durationDays: 30,
     });
     const quarter = await service.createProduct('owner', {
       name: 'Quarter',
-      pricePaise: 250,
+      price: 2.5,
       durationDays: 90,
     });
     await service.assign('owner', member.id, sale(monthly.id));
@@ -459,7 +471,7 @@ describe('MembersService', () => {
       status: 'active',
       productName: 'Quarter',
       durationDays: 90,
-      pricePaise: 250,
+      price: 2.5,
       currentPeriodStart: NOW.toISOString(),
       currentPeriodEnd: at(90).toISOString(),
       frozenAt: null,
@@ -468,21 +480,72 @@ describe('MembersService', () => {
     await service.leave('owner', member.id);
     expect((await service.listMembers('owner')).members).toHaveLength(0);
     expect((await service.listMembers('owner', 'left')).members).toHaveLength(1);
-    const next = await service.createMember('owner', { fullName: 'Bea', contact: '556' }, image);
+    const next = await service.createMember('owner', { fullName: 'Bea', contact: '556', gender: 'male' }, image);
     expect(next.fullName).toBe('Bea');
     data.maxMembers = 5;
     await expect(service.assign('owner', member.id, sale(quarter.id))).rejects.toThrow(
       'Member has left',
     );
 
-    await expect(service.createMember('owner', { fullName: 'Copy', contact: '556' }, image)).rejects.toThrow(
+    await expect(service.createMember('owner', { fullName: 'Copy', contact: '556', gender: 'female' }, image)).rejects.toThrow(
       'Contact is already used by Bea',
     );
     const allowed = await service.createMember('owner', {
       fullName: 'Child',
       contact: '556',
+      gender: 'other',
       allowDuplicateContact: true,
     }, image);
     expect(allowed.contact).toBe('556');
+  });
+
+  it('summarizes this gym and rejects a gym that is not active', async () => {
+    const pending = store({ gymStatus: 'pending' });
+    await expect(createHarness(pending).memberSummary('owner')).rejects.toThrow(
+      'Member management requires an active gym',
+    );
+
+    const data = store();
+    const service = createHarness(data);
+    const member = await service.createMember('owner', body, image);
+    data.members.push({
+      id: OTHER,
+      gymId: '33333333-3333-4333-8333-333333333333',
+      fullName: 'Other',
+      contact: '1',
+      gender: null,
+      notes: null,
+      leftAt: null,
+      accountStatus: 'active',
+      tags: [],
+      branchId: null,
+      attendanceCode: null,
+      imageValue: null,
+      memberCode: '0009',
+      createdAt: NOW,
+    });
+    data.memberships.push({
+      id: '44444444-4444-4444-8444-444444444444',
+      memberId: member.id,
+      productId: '55555555-5555-4555-8555-555555555555',
+      gymId: GYM,
+      status: 'active',
+      productName: 'Monthly',
+      pricePaise: 100,
+      durationDays: 30,
+      currentPeriodStart: NOW,
+      currentPeriodEnd: at(8),
+      frozenAt: null,
+      createdAt: NOW,
+    });
+    await expect(service.memberSummary('owner')).resolves.toEqual({
+      total: 1,
+      active: 1,
+      expiringSoon: 0,
+      expired: 0,
+      frozen: 0,
+      none: 0,
+      left: 0,
+    });
   });
 });

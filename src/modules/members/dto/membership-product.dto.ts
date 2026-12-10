@@ -1,4 +1,4 @@
-import { Allow, IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
+import { Allow, IsBoolean, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 import { PRODUCT_VALUES_INVALID } from '../member-values.js';
 
 const message = PRODUCT_VALUES_INVALID;
@@ -9,8 +9,9 @@ export class MembershipProductDto {
   name?: string;
 
   @IsOptional()
-  @IsInt({ message })
-  pricePaise?: number;
+  @IsNumber({ maxDecimalPlaces: 2 }, { message })
+  @Min(0, { message })
+  price?: number;
 
   @IsOptional()
   @IsInt({ message })

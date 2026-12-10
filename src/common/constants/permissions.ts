@@ -21,3 +21,27 @@ export const PERMISSIONS = [
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
+
+export const GYM_FEATURE_PERMISSIONS = [
+  'manage_members',
+  'attendance',
+  'membership_management',
+  'leads',
+  'manage_staff',
+  'member_support',
+  'manage_gym_finance',
+  'membership_plans',
+  'manage_gym_marketplace',
+  'manage_communications',
+  'marketing',
+  'gym_website',
+  'reports',
+  'gym_settings',
+  'audit_log',
+] as const satisfies readonly string[];
+
+export type GymFeaturePermission = (typeof GYM_FEATURE_PERMISSIONS)[number];
+
+export function isGymFeaturePermission(name: string): name is GymFeaturePermission {
+  return (GYM_FEATURE_PERMISSIONS as readonly string[]).includes(name);
+}

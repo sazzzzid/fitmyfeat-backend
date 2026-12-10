@@ -7,6 +7,7 @@ import { LeadsService } from '../leads/leads.service.js';
 import { StaffService } from '../staff/staff.service.js';
 import { WebsitesService } from '../websites/websites.service.js';
 import { galleryImage, galleryPath, removeGalleryImage, writeGalleryImage, type GalleryFile } from './gallery-image.js';
+import { paiseToRupees } from '../members/member-values.js';
 import {
   GALLERY_LIMIT,
   GALLERY_NOT_FOUND,
@@ -176,7 +177,7 @@ export class GymWebsiteService {
       gallery: gallery.map(presentImage),
       trainers: trainers.filter((person) => trainerIds.has(person.id)).map((person) => ({ id: person.id, fullName: person.fullName, bio: person.bio })),
       plans: saved.showPlans ? plans.filter((plan) => productIds.has(plan.id)).map((plan) => ({
-        id: plan.id, name: plan.name, planInterval: plan.planInterval, durationDays: plan.durationDays, benefits: plan.benefits, pricePaise: plan.pricePaise,
+        id: plan.id, name: plan.name, planInterval: plan.planInterval, durationDays: plan.durationDays, benefits: plan.benefits, price: paiseToRupees(plan.pricePaise),
       })) : [],
       testimonials: testimonials.map(presentQuote),
       seo: { title: saved.seoTitle, description: saved.seoDescription },

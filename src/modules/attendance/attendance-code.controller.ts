@@ -9,7 +9,7 @@ export class AttendanceCodeController {
   constructor(private readonly attendance: AttendanceService) {}
 
   @Get(':id/attendance-code')
-  @RequireMemberAccess('view')
+  @RequireMemberAccess('view', 'attendance')
   code(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.attendance.code(user.id, id);
   }

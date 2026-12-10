@@ -63,6 +63,8 @@ model UserAccount {
   gym          Gym?
   staffMember  StaffMember?
   auditLogs    AuditLog[]
+  createdGymFeaturePermissions GymFeaturePermission[] @relation("GymFeatureCreatedBy")
+  updatedGymFeaturePermissions GymFeaturePermission[] @relation("GymFeatureUpdatedBy")
   settlements  Settlement[]
   sessions     UserSession[]
   logins       UserLogin[]
@@ -445,6 +447,7 @@ model Gym {
   activatedAt   DateTime?      @map("activated_at") @db.Timestamptz(3)
   verifiedAt    DateTime?      @map("verified_at") @db.Timestamptz(3)
   archivedAt    DateTime?      @map("archived_at") @db.Timestamptz(3)
+  gymCode       String         @unique @map("gym_code") @db.Text
   owner         UserAccount    @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   subscriptions Subscription[]
   members       Member[]
@@ -498,8 +501,26 @@ model Gym {
   marketplaceRefunds MarketplaceRefund[]
   marketplaceComplaints MarketplaceComplaint[]
   marketplaceNotifications MarketplaceNotification[]
+  featurePermissions GymFeaturePermission[]
 
   @@map("gyms")
+}
+
+model GymFeaturePermission {
+  id         String      @id @default(uuid()) @db.Uuid
+  gymId      String      @map("gym_id") @db.Uuid
+  permission String      @db.Text
+  enabled    Boolean     @map("is_enabled")
+  createdBy  String?     @map("created_by") @db.Uuid
+  updatedBy  String?     @map("updated_by") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  creator    UserAccount? @relation("GymFeatureCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updater    UserAccount? @relation("GymFeatureUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@unique([gymId, permission])
+  @@map("gym_feature_permissions")
 }
 
 model GymConfiguration {
@@ -697,11 +718,20 @@ enum MemberAccountStatus {
   @@map("member_account_status")
 }
 
+enum MemberGender {
+  male
+  female
+  other
+
+  @@map("member_gender")
+}
+
 model Member {
   id         String       @id @default(uuid()) @db.Uuid
   gymId      String       @map("gym_id") @db.Uuid
   fullName   String       @map("full_name") @db.Text
-  contact    String       @db.Text
+  contact    String?      @db.Text
+  gender        MemberGender?       @map("gender")
   notes         String?             @db.Text
   leftAt        DateTime?           @map("left_at") @db.Timestamptz(3)
   accountStatus MemberAccountStatus @default(active) @map("account_status")
@@ -709,6 +739,7 @@ model Member {
   branchId      String?             @map("branch_id") @db.Uuid
   attendanceCode String?            @unique @map("attendance_code") @db.Text
   imageValue     String?            @map("image_value") @db.Text
+  memberCode     String             @map("member_code") @db.Text
   createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   gym           Gym                 @relation(fields: [gymId], references: [id], onDelete: Restrict)
   branch        GymBranch?          @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -736,6 +767,7 @@ model Member {
   reservationCancellations MarketplaceCancellation[]
   marketplaceComplaints MarketplaceComplaint[]
 
+  @@unique([gymId, memberCode])
   @@index([gymId])
   @@index([branchId])
   @@map("members")
