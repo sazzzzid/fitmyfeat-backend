@@ -5,7 +5,12 @@ import { canAdministerRole, type RoleFacts } from './role-access.js';
 const roleFacts: fc.Arbitrary<RoleFacts> = fc.record({
   name: fc.oneof(
     fc.constant('Super_Admin'),
-    fc.constantFrom('Platform_Admin', 'Support_Admin', 'Gym_Owner', 'Gym_Staff'),
+    fc.constantFrom(
+      'Platform_Admin',
+      'Support_Admin',
+      'Gym_Owner',
+      'Gym_Staff',
+    ),
     fc.string({ minLength: 1, maxLength: 12 }),
   ),
   rank: fc.integer({ min: 0, max: 100 }),
@@ -26,8 +31,14 @@ describe('role administration properties', () => {
   it('Feature: production-hardening, BE-P0-01: only Super_Admin administers Super_Admin', () => {
     fc.assert(
       fc.property(roleFacts, (actor) => {
-        const target: RoleFacts = { name: 'Super_Admin', rank: 100, privileged: true };
-        expect(canAdministerRole(actor, target)).toBe(actor.name === 'Super_Admin');
+        const target: RoleFacts = {
+          name: 'Super_Admin',
+          rank: 100,
+          privileged: true,
+        };
+        expect(canAdministerRole(actor, target)).toBe(
+          actor.name === 'Super_Admin',
+        );
       }),
     );
   });
@@ -36,7 +47,8 @@ describe('role administration properties', () => {
     fc.assert(
       fc.property(roleFacts, roleFacts, (actor, target) => {
         fc.pre(actor.name !== 'Super_Admin' && target.name !== 'Super_Admin');
-        const expected = actor.rank > target.rank && (!target.privileged || actor.privileged);
+        const expected =
+          actor.rank > target.rank && (!target.privileged || actor.privileged);
         expect(canAdministerRole(actor, target)).toBe(expected);
       }),
     );

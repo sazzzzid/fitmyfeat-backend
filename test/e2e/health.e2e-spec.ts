@@ -31,8 +31,14 @@ describe('BE-P1-01 health and readiness', () => {
   });
 
   it('answers live and ready without a token, and keeps GET / as an alias', async () => {
-    await request(server()).get('/health/live').expect(200).expect({ status: 'ok' });
-    await request(server()).get('/health/ready').expect(200).expect({ status: 'ok' });
+    await request(server())
+      .get('/health/live')
+      .expect(200)
+      .expect({ status: 'ok' });
+    await request(server())
+      .get('/health/ready')
+      .expect(200)
+      .expect({ status: 'ok' });
     await request(server()).get('/').expect(200).expect('Hello World!');
   });
 
@@ -44,8 +50,14 @@ describe('BE-P1-01 health and readiness', () => {
       .send({ maintenance: true, maintenanceMessage: 'Down for setup' })
       .expect(200);
     await request(server()).get('/gyms/me').set(as(token)).expect(503);
-    await request(server()).get('/health/live').expect(200).expect({ status: 'ok' });
-    await request(server()).get('/health/ready').expect(200).expect({ status: 'ok' });
+    await request(server())
+      .get('/health/live')
+      .expect(200)
+      .expect({ status: 'ok' });
+    await request(server())
+      .get('/health/ready')
+      .expect(200)
+      .expect({ status: 'ok' });
     await request(server()).get('/').expect(200);
   });
 

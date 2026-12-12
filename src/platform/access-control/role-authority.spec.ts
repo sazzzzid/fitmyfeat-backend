@@ -5,8 +5,15 @@ import {
   captureSecurityEvents,
   type SecurityEvent,
 } from '../../infrastructure/telemetry/security-events.js';
-import { LAST_SUPER_ADMIN, ROLE_RANK_REQUIRED, type RoleFacts } from './role-access.js';
-import { assertRoleAuthority, assertSuperAdminRemains } from './role-authority.js';
+import {
+  LAST_SUPER_ADMIN,
+  ROLE_RANK_REQUIRED,
+  type RoleFacts,
+} from './role-access.js';
+import {
+  assertRoleAuthority,
+  assertSuperAdminRemains,
+} from './role-authority.js';
 
 interface Account {
   id: string;
@@ -16,9 +23,24 @@ interface Account {
 }
 
 const ROLES: Record<string, RoleFacts & { id: string }> = {
-  'role-super': { id: 'role-super', name: 'Super_Admin', rank: 100, privileged: true },
-  'role-support': { id: 'role-support', name: 'Support_Admin', rank: 40, privileged: false },
-  'role-owner': { id: 'role-owner', name: 'Gym_Owner', rank: 10, privileged: false },
+  'role-super': {
+    id: 'role-super',
+    name: 'Super_Admin',
+    rank: 100,
+    privileged: true,
+  },
+  'role-support': {
+    id: 'role-support',
+    name: 'Support_Admin',
+    rank: 40,
+    privileged: false,
+  },
+  'role-owner': {
+    id: 'role-owner',
+    name: 'Gym_Owner',
+    rank: 10,
+    privileged: false,
+  },
 };
 
 function fakeDb(accounts: Account[]) {
@@ -27,22 +49,32 @@ function fakeDb(accounts: Account[]) {
     $queryRaw: queryRaw,
     role: {
       findUnique: vi.fn(async ({ where }: { where: { name: string } }) => {
-        const role = Object.values(ROLES).find((item) => item.name === where.name);
+        const role = Object.values(ROLES).find(
+          (item) => item.name === where.name,
+        );
         return role ? { id: role.id } : null;
       }),
     },
     userAccount: {
-      findUnique: vi.fn(async ({ where, select }: { where: { id: string }; select: Record<string, unknown> }) => {
-        const account = accounts.find((item) => item.id === where.id);
-        if (!account) {
-          return null;
-        }
-        if ('role' in select) {
-          const { id: _id, ...facts } = ROLES[account.roleId]!;
-          return { role: facts };
-        }
-        return account;
-      }),
+      findUnique: vi.fn(
+        async ({
+          where,
+          select,
+        }: {
+          where: { id: string };
+          select: Record<string, unknown>;
+        }) => {
+          const account = accounts.find((item) => item.id === where.id);
+          if (!account) {
+            return null;
+          }
+          if ('role' in select) {
+            const { id: _id, ...facts } = ROLES[account.roleId]!;
+            return { role: facts };
+          }
+          return account;
+        },
+      ),
       count: vi.fn(
         async ({ where }: { where: { roleId: string; id: { not: string } } }) =>
           accounts.filter(
@@ -72,7 +104,10 @@ describe('assertRoleAuthority', () => {
   it('refuses with 403 and records a security event when the actor does not outrank the target', async () => {
     const events: SecurityEvent[] = [];
     restore = captureSecurityEvents((entry) => events.push(entry));
-    const { db } = fakeDb([active('support', 'role-support'), active('super', 'role-super')]);
+    const { db } = fakeDb([
+      active('support', 'role-support'),
+      active('super', 'role-super'),
+    ]);
     await expect(
       assertRoleAuthority(db, {
         actorId: 'support',
@@ -95,7 +130,10 @@ describe('assertRoleAuthority', () => {
 
   it('checks every listed role, so assignment needs authority over both the old and the new role', async () => {
     restore = captureSecurityEvents(() => undefined);
-    const { db } = fakeDb([active('support', 'role-support'), active('owner', 'role-owner')]);
+    const { db } = fakeDb([
+      active('support', 'role-support'),
+      active('owner', 'role-owner'),
+    ]);
     await expect(
       assertRoleAuthority(db, {
         actorId: 'support',
@@ -130,7 +168,10 @@ describe('assertRoleAuthority', () => {
 
 describe('assertSuperAdminRemains', () => {
   it('locks the Super_Admin role row before counting', async () => {
-    const { db, queryRaw } = fakeDb([active('a', 'role-super'), active('b', 'role-super')]);
+    const { db, queryRaw } = fakeDb([
+      active('a', 'role-super'),
+      active('b', 'role-super'),
+    ]);
     await assertSuperAdminRemains(db, 'b');
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });

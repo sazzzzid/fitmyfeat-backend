@@ -5,7 +5,10 @@ import {
   captureSecurityEvents,
   type SecurityEvent,
 } from '../../src/infrastructure/telemetry/security-events.js';
-import { LAST_SUPER_ADMIN, ROLE_RANK_REQUIRED } from '../../src/platform/access-control/public.js';
+import {
+  LAST_SUPER_ADMIN,
+  ROLE_RANK_REQUIRED,
+} from '../../src/platform/access-control/public.js';
 import { SELF_ROLE_CHANGE } from '../../src/identity/accounts/users-rules.js';
 import {
   adminToken,
@@ -41,7 +44,11 @@ describe('BE-P0-01 role escalation', () => {
         .send({ email, roleName })
         .expect(200);
     }
-    return { id: created.body.id as string, email, token: await signIn(platform.app, email, PASSWORD) };
+    return {
+      id: created.body.id as string,
+      email,
+      token: await signIn(platform.app, email, PASSWORD),
+    };
   }
 
   async function roleOf(email: string) {
@@ -109,8 +116,12 @@ describe('BE-P0-01 role escalation', () => {
     expect(await roleOf(support.email)).toBe('Support_Admin');
     expect(await roleOf(owner.email)).toBe('Gym_Owner');
     expect(events.map((entry) => entry.event)).toContain('role_rank_refused');
-    expect(events.map((entry) => entry.event)).toContain('role_self_change_refused');
-    const audits = await platform.prisma.auditLog.count({ where: { actorUserId: support.id } });
+    expect(events.map((entry) => entry.event)).toContain(
+      'role_self_change_refused',
+    );
+    const audits = await platform.prisma.auditLog.count({
+      where: { actorUserId: support.id },
+    });
     expect(audits).toBe(0);
   });
 
@@ -150,14 +161,22 @@ describe('BE-P0-01 role escalation', () => {
         .expect(403)
         .expect(forbidden);
     }
-    await signIn(platform.app, ADMIN_EMAIL(), process.env.SUPER_ADMIN_PASSWORD ?? '');
+    await signIn(
+      platform.app,
+      ADMIN_EMAIL(),
+      process.env.SUPER_ADMIN_PASSWORD ?? '',
+    );
     await request(server()).get('/auth/me').set(as(admin)).expect(200);
   });
 
   it('item 4: every manage_users route that acts on a higher-ranked account is refused without side effects', async () => {
     const support = await account('support@gym.test', 'Support_Admin');
     const target = await superAdmin();
-    const routes: Array<{ method: 'get' | 'post' | 'patch'; path: string; body?: object }> = [
+    const routes: Array<{
+      method: 'get' | 'post' | 'patch';
+      path: string;
+      body?: object;
+    }> = [
       { method: 'post', path: `/users/${target.id}/activate` },
       { method: 'post', path: `/users/${target.id}/deactivate` },
       { method: 'post', path: `/users/${target.id}/lock` },
@@ -165,37 +184,70 @@ describe('BE-P0-01 role escalation', () => {
       { method: 'post', path: `/users/${target.id}/reset-access` },
       { method: 'post', path: `/users/${target.id}/verify` },
       { method: 'post', path: `/users/${target.id}/unverify` },
-      { method: 'patch', path: `/users/${target.id}`, body: { displayName: 'X', contact: '1' } },
+      {
+        method: 'patch',
+        path: `/users/${target.id}`,
+        body: { displayName: 'X', contact: '1' },
+      },
       { method: 'get', path: `/users/${target.id}/sessions` },
       { method: 'post', path: `/users/${target.id}/sessions/revoke-all` },
-      { method: 'post', path: `/users/${target.id}/sessions/${target.sessionId}/revoke` },
+      {
+        method: 'post',
+        path: `/users/${target.id}/sessions/${target.sessionId}/revoke`,
+      },
       { method: 'post', path: `/audit/sessions/${target.sessionId}/revoke` },
-      { method: 'post', path: `/users/${target.id}/organization`, body: { organizationId: randomUUID() } },
+      {
+        method: 'post',
+        path: `/users/${target.id}/organization`,
+        body: { organizationId: randomUUID() },
+      },
     ];
     for (const route of routes) {
-      const pending = request(server())[route.method](route.path).set(as(support.token));
+      const pending = request(server())
+        [route.method](route.path)
+        .set(as(support.token));
       const response = await (route.body ? pending.send(route.body) : pending);
-      expect({ route: `${route.method} ${route.path}`, status: response.status, body: response.body }).toEqual({
+      expect({
+        route: `${route.method} ${route.path}`,
+        status: response.status,
+        body: response.body,
+      }).toEqual({
         route: `${route.method} ${route.path}`,
         status: 403,
         body: forbidden,
       });
     }
-    const stored = await platform.prisma.userAccount.findUniqueOrThrow({ where: { id: target.id } });
+    const stored = await platform.prisma.userAccount.findUniqueOrThrow({
+      where: { id: target.id },
+    });
     expect(stored.lockedAt).toBeNull();
     expect(stored.disabledAt).toBeNull();
-    const session = await platform.prisma.userSession.findUniqueOrThrow({ where: { id: target.sessionId } });
+    const session = await platform.prisma.userSession.findUniqueOrThrow({
+      where: { id: target.sessionId },
+    });
     expect(session.revokedAt).toBeNull();
     await request(server()).get('/auth/me').set(as(admin)).expect(200);
-    expect(await platform.prisma.auditLog.count({ where: { actorUserId: support.id } })).toBe(0);
-    expect(events.filter((entry) => entry.event === 'role_rank_refused')).toHaveLength(routes.length);
+    expect(
+      await platform.prisma.auditLog.count({
+        where: { actorUserId: support.id },
+      }),
+    ).toBe(0);
+    expect(
+      events.filter((entry) => entry.event === 'role_rank_refused'),
+    ).toHaveLength(routes.length);
   });
 
   it('item 4: Support_Admin still manages a lower-ranked Gym_Owner', async () => {
     const support = await account('support@gym.test', 'Support_Admin');
     const owner = await account('owner@gym.test');
-    await request(server()).post(`/users/${owner.id}/lock`).set(as(support.token)).expect(200);
-    await request(server()).post(`/users/${owner.id}/unlock`).set(as(support.token)).expect(200);
+    await request(server())
+      .post(`/users/${owner.id}/lock`)
+      .set(as(support.token))
+      .expect(200);
+    await request(server())
+      .post(`/users/${owner.id}/unlock`)
+      .set(as(support.token))
+      .expect(200);
     const sessions = await request(server())
       .get(`/users/${owner.id}/sessions`)
       .set(as(support.token))
@@ -203,9 +255,14 @@ describe('BE-P0-01 role escalation', () => {
     expect(sessions.body.sessions).toEqual([]);
     const fresh = await signIn(platform.app, owner.email, PASSWORD);
     const sid = (
-      await platform.prisma.userSession.findFirstOrThrow({ where: { userId: owner.id, revokedAt: null } })
+      await platform.prisma.userSession.findFirstOrThrow({
+        where: { userId: owner.id, revokedAt: null },
+      })
     ).id;
-    await request(server()).post(`/audit/sessions/${sid}/revoke`).set(as(support.token)).expect(200);
+    await request(server())
+      .post(`/audit/sessions/${sid}/revoke`)
+      .set(as(support.token))
+      .expect(200);
     await request(server()).get('/auth/me').set(as(fresh)).expect(401);
   });
 
@@ -237,16 +294,25 @@ describe('BE-P0-01 role escalation', () => {
       request(server()).post(`/users/${other.id}/lock`).set(as(admin)),
       request(server()).post(`/users/${self.id}/lock`).set(as(second)),
     ]);
-    const statuses = results.map((result) => result.status).sort((a, b) => a - b);
+    const statuses = results
+      .map((result) => result.status)
+      .sort((a, b) => a - b);
     expect([
       [200, 401],
       [200, 409],
     ]).toContainEqual(statuses);
     for (const result of results.filter((item) => item.status === 409)) {
-      expect(result.body).toEqual({ statusCode: 409, message: LAST_SUPER_ADMIN });
+      expect(result.body).toEqual({
+        statusCode: 409,
+        message: LAST_SUPER_ADMIN,
+      });
     }
     const remaining = await platform.prisma.userAccount.count({
-      where: { role: { name: 'Super_Admin' }, disabledAt: null, lockedAt: null },
+      where: {
+        role: { name: 'Super_Admin' },
+        disabledAt: null,
+        lockedAt: null,
+      },
     });
     expect(remaining).toBe(1);
   });
@@ -254,18 +320,30 @@ describe('BE-P0-01 role escalation', () => {
   it('AC7: two Super_Admins demoting each other keep one active Super_Admin', async () => {
     const other = await account('second@gym.test', 'Super_Admin');
     const results = await Promise.all([
-      request(server()).put('/users/role').set(as(admin)).send({ email: other.email, roleName: 'Gym_Owner' }),
-      request(server()).put('/users/role').set(as(other.token)).send({ email: ADMIN_EMAIL(), roleName: 'Gym_Owner' }),
+      request(server())
+        .put('/users/role')
+        .set(as(admin))
+        .send({ email: other.email, roleName: 'Gym_Owner' }),
+      request(server())
+        .put('/users/role')
+        .set(as(other.token))
+        .send({ email: ADMIN_EMAIL(), roleName: 'Gym_Owner' }),
     ]);
     // The loser is refused by rank (403) if the winner's commit is visible to
     // its authority check, or by the last-Super_Admin rule (409) otherwise.
-    const statuses = results.map((result) => result.status).sort((a, b) => a - b);
+    const statuses = results
+      .map((result) => result.status)
+      .sort((a, b) => a - b);
     expect([
       [200, 403],
       [200, 409],
     ]).toContainEqual(statuses);
     const remaining = await platform.prisma.userAccount.count({
-      where: { role: { name: 'Super_Admin' }, disabledAt: null, lockedAt: null },
+      where: {
+        role: { name: 'Super_Admin' },
+        disabledAt: null,
+        lockedAt: null,
+      },
     });
     expect(remaining).toBe(1);
   });
@@ -307,9 +385,16 @@ describe('BE-P0-01 role escalation', () => {
       .send({ email: owner.email, roleName: 'Gym_Staff' })
       .expect(400)
       .expect({ statusCode: 400, message: 'Role assignment is not valid' });
-    const gym = await request(server()).post('/gyms').set(as(owner.token)).expect(201);
-    const staffRole = await platform.prisma.role.findUniqueOrThrow({ where: { name: 'Gym_Staff' } });
-    const template = await platform.prisma.roleTemplate.findUniqueOrThrow({ where: { name: 'Staff' } });
+    const gym = await request(server())
+      .post('/gyms')
+      .set(as(owner.token))
+      .expect(201);
+    const staffRole = await platform.prisma.role.findUniqueOrThrow({
+      where: { name: 'Gym_Staff' },
+    });
+    const template = await platform.prisma.roleTemplate.findUniqueOrThrow({
+      where: { name: 'Staff' },
+    });
     const staffUser = await platform.prisma.userAccount.create({
       data: {
         email: 'staff@gym.test',

@@ -27,7 +27,10 @@ export interface RoleAuthorityCheck {
   action: string;
 }
 
-export async function roleFactsOfUser(db: Db, userId: string): Promise<RoleFacts | null> {
+export async function roleFactsOfUser(
+  db: Db,
+  userId: string,
+): Promise<RoleFacts | null> {
   const row = await db.userAccount.findUnique({
     where: { id: userId },
     select: { role: { select: ROLE_FACTS_SELECT } },
@@ -39,9 +42,14 @@ export async function roleFactsOfUser(db: Db, userId: string): Promise<RoleFacts
  * Refuses with 403 unless the actor's saved role may administer every role
  * in `check.roles`. A refusal writes no audit row, only a security event.
  */
-export async function assertRoleAuthority(db: Db, check: RoleAuthorityCheck): Promise<void> {
+export async function assertRoleAuthority(
+  db: Db,
+  check: RoleAuthorityCheck,
+): Promise<void> {
   const actor = await roleFactsOfUser(db, check.actorId);
-  const refused = check.roles.find((role) => !actor || !canAdministerRole(actor, role));
+  const refused = check.roles.find(
+    (role) => !actor || !canAdministerRole(actor, role),
+  );
   if (!refused) {
     return;
   }
@@ -76,7 +84,12 @@ export async function assertSuperAdminRemains(
     where: { id: targetUserId },
     select: { roleId: true, disabledAt: true, lockedAt: true },
   });
-  if (!target || target.roleId !== role.id || target.disabledAt || target.lockedAt) {
+  if (
+    !target ||
+    target.roleId !== role.id ||
+    target.disabledAt ||
+    target.lockedAt
+  ) {
     return;
   }
   const others = await tx.userAccount.count({

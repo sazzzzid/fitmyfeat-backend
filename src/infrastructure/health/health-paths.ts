@@ -6,7 +6,11 @@ export const LEGACY_HEALTH_PATH = '/';
 export const DATABASE_UNAVAILABLE = 'Database is not reachable';
 export const READY_TIMEOUT_MS = 2_000;
 
-const HEALTH_PATHS = new Set([HEALTH_LIVE_PATH, HEALTH_READY_PATH, LEGACY_HEALTH_PATH]);
+const HEALTH_PATHS = new Set([
+  HEALTH_LIVE_PATH,
+  HEALTH_READY_PATH,
+  LEGACY_HEALTH_PATH,
+]);
 
 /** Health routes skip maintenance mode and rate limiting. */
 export function isHealthPath(path: string): boolean {
