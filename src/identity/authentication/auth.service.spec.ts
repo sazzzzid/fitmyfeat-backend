@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
@@ -461,8 +462,62 @@ describe('AuthService resetPassword', () => {
     );
     const passwordHash = values.find((value) => value.startsWith('$2'));
     expect(passwordHash).toBeDefined();
-    expect(await bcrypt.compare('new-password', passwordHash ?? '')).toBe(
-      true,
-    );
+    expect(await bcrypt.compare('new-password', passwordHash ?? '')).toBe(true);
   }, 30_000);
+});
+
+describe('AuthService signOut and signInBody (BE-P0-05)', () => {
+  const SECRET = 'unit-test-secret';
+  const SESSION = '0b3f5a52-7d1e-4c55-9a77-5f0d6a1b2c3d';
+  const USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const jwt = new JwtService({
+    secret: SECRET,
+    signOptions: { algorithm: 'HS256' },
+  });
+  const updateMany = vi.fn(async () => ({ count: 1 }));
+  function service(returnInBody?: boolean): AuthService {
+    return new AuthService(
+      { userSession: { updateMany } } as unknown as PrismaService,
+      jwt,
+      { send: vi.fn() } as never,
+      {
+        get: (key: string) =>
+          key === 'returnAccessTokenInBody' ? returnInBody : undefined,
+      } as never,
+    );
+  }
+  beforeEach(() => updateMany.mockClear());
+
+  it('revokes the session of a validly signed token, even an expired one', async () => {
+    const live = await jwt.signAsync({ sub: USER, sid: SESSION });
+    const expired = await jwt.signAsync(
+      { sub: USER, sid: SESSION },
+      { expiresIn: -10 },
+    );
+    await service().signOut([live, expired]);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION, userId: USER, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('ignores a forged, malformed, or sid-less token and never throws', async () => {
+    const forged = await new JwtService({ secret: 'other-secret' }).signAsync({
+      sub: USER,
+      sid: SESSION,
+    });
+    const noSid = await jwt.signAsync({ sub: USER });
+    const badSid = await jwt.signAsync({ sub: USER, sid: 'x' });
+    await expect(
+      service().signOut([forged, noSid, badSid, 'not.a.jwt']),
+    ).resolves.toBeUndefined();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns the token in the body unless the flag is false', () => {
+    expect(service().signInBody('tok')).toEqual({ accessToken: 'tok' });
+    expect(service(true).signInBody('tok')).toEqual({ accessToken: 'tok' });
+    expect(service(false).signInBody('tok')).toEqual({});
+  });
 });

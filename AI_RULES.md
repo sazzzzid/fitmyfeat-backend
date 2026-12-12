@@ -3184,3 +3184,10 @@ Release N+2  (contract)  drop or rename the old column only after no deployed re
 
 - Never rename or drop a column, change a column type, add `NOT NULL` without a default, or tighten a `CHECK` in the same release as the code that stops using the old shape.
 - Never edit an applied migration folder (§44). An empty migration folder (no `migration.sql`) breaks `prisma migrate deploy` (P3015). Do not leave one behind.
+
+## 108.4 Sign-out and session revocation (BE-P0-05, step A)
+
+- Every access token carries `sid`. A token without a UUID `sid`, or whose session is revoked, belongs to another account, or is older than `sessionMinutes`, is 401 `Authenticated_Session is required`.
+- `POST /auth/sign-out` stays `@Public()` so it always returns 204 and clears the cookie. It revokes the session of every validly signed token on the request (Bearer header and cookie), expired ones included. A missing or invalid token is ignored.
+- `POST /staff/:id/disable` revokes that staff account's open sessions in the same transaction.
+- `RETURN_ACCESS_TOKEN_IN_BODY` (`true` or `false`, default `true`) controls whether `POST /auth/sign-in` also returns `accessToken` in the body. The cookie is always set and Bearer stays supported. Step B sets the default to `false` after the frontend reads only the cookie (FE-P0-01). Until then, keep the default.

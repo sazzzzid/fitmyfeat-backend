@@ -25,11 +25,14 @@ import {
 } from '../../shared/http/validation/password.js';
 import { isUniqueViolation } from '../../infrastructure/persistence/prisma/prisma-error.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { REGISTRATION_CLOSED } from '../../platform/settings/public.js';
 import { PasswordResetMailer } from './password-reset-mailer.js';
 
 const FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that Email_Address, a reset link was sent';
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 let dummyHash: string | undefined;
 
@@ -150,6 +153,53 @@ export class AuthService {
       sid: session.id,
     });
     return { accessToken };
+  }
+
+  /**
+   * The sign-in response body. The token always goes in the cookie. It is
+   * also in the body until RETURN_ACCESS_TOKEN_IN_BODY=false (BE-P0-05).
+   */
+  signInBody(accessToken: string): { accessToken?: string } {
+    return this.config.get<boolean>('returnAccessTokenInBody') === false
+      ? {}
+      : { accessToken };
+  }
+
+  /**
+   * Revokes the session of every validly signed token the request carried.
+   * Expired tokens still count, so a copied token's session ends too. Never
+   * throws: sign-out is idempotent and always clears the cookie.
+   */
+  async signOut(tokens: readonly string[]): Promise<void> {
+    for (const token of tokens) {
+      let payload: { sub?: unknown; sid?: unknown };
+      try {
+        payload = await this.jwt.verifyAsync(token, {
+          algorithms: ['HS256'],
+          ignoreExpiration: true,
+        });
+      } catch {
+        continue;
+      }
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.sid !== 'string' ||
+        !UUID.test(payload.sub) ||
+        !UUID.test(payload.sid)
+      ) {
+        continue;
+      }
+      const revoked = await this.prisma.userSession.updateMany({
+        where: { id: payload.sid, userId: payload.sub, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (revoked.count > 0) {
+        logSecurityEvent('session_signed_out', {
+          actorUserId: payload.sub,
+          sessionId: payload.sid,
+        });
+      }
+    }
   }
 
   async forgotPassword(emailInput: unknown): Promise<{ message: string }> {
@@ -353,10 +403,14 @@ function effectivePermissions(
 ): Array<Permission | (typeof GYM_FEATURE_PERMISSIONS)[number]> {
   if (roleName === ROLE_NAMES.gymOwner && hasGym) {
     const roleNames = PERMISSIONS.filter((name) =>
-      isGymFeaturePermission(name) ? gymEnabled.has(name) : roleEnabled.has(name),
+      isGymFeaturePermission(name)
+        ? gymEnabled.has(name)
+        : roleEnabled.has(name),
     );
     const gymOnly = GYM_FEATURE_PERMISSIONS.filter(
-      (name) => !(PERMISSIONS as readonly string[]).includes(name) && gymEnabled.has(name),
+      (name) =>
+        !(PERMISSIONS as readonly string[]).includes(name) &&
+        gymEnabled.has(name),
     );
     return [...roleNames, ...gymOnly];
   }

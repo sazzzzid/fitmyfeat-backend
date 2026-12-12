@@ -13,7 +13,10 @@ describe('frontend origin', () => {
       true,
     );
     expect(
-      isAllowedFrontendOrigin('https://preview.example.com', 'https://preview.example.com'),
+      isAllowedFrontendOrigin(
+        'https://preview.example.com',
+        'https://preview.example.com',
+      ),
     ).toBe(true);
   });
 

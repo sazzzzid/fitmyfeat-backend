@@ -8,6 +8,8 @@ export interface AppConfiguration {
   resendApiKey: string | undefined;
   mailFrom: string | undefined;
   commissionPercent: number;
+  /** BE-P0-05 step A. Default true; set false once the frontend reads only the cookie. */
+  returnAccessTokenInBody: boolean;
 }
 
 export default function configuration(): AppConfiguration {
@@ -23,6 +25,11 @@ export default function configuration(): AppConfiguration {
     resendApiKey: process.env.RESEND_API_KEY,
     mailFrom: process.env.MAIL_FROM,
     commissionPercent: readCommissionPercent(process.env.COMMISSION_PERCENT),
+    returnAccessTokenInBody: readBoolean(
+      'RETURN_ACCESS_TOKEN_IN_BODY',
+      process.env.RETURN_ACCESS_TOKEN_IN_BODY,
+      true,
+    ),
   };
 }
 
@@ -34,4 +41,22 @@ function readCommissionPercent(raw: string | undefined): number {
     throw new Error('COMMISSION_PERCENT is not a whole number from 0 to 100');
   }
   return Number(raw);
+}
+
+function readBoolean(
+  name: string,
+  raw: string | undefined,
+  fallback: boolean,
+): boolean {
+  if (raw === undefined || raw.trim() === '') {
+    return fallback;
+  }
+  const value = raw.trim().toLowerCase();
+  if (value === 'true') {
+    return true;
+  }
+  if (value === 'false') {
+    return false;
+  }
+  throw new Error(`${name} must be true or false`);
 }

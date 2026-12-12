@@ -7,6 +7,9 @@ import type { AuthenticatedUser } from '../../../shared/http/authenticated-user.
 import { PrismaService } from '../../../infrastructure/persistence/prisma/prisma.service.js';
 import { readAccessCookie } from '../access-cookie.js';
 
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 interface AccessTokenPayload {
   sub?: unknown;
   sid?: unknown;
@@ -40,20 +43,24 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user || user.disabledAt || user.lockedAt) {
       throw new UnauthorizedException('Authenticated_Session is required');
     }
-    if (typeof payload.sid === 'string' && payload.sid.length > 0) {
-      const session = await this.prisma.userSession.findUnique({
-        where: { id: payload.sid },
-      });
-      if (!session || session.userId !== user.id || session.revokedAt) {
-        throw new UnauthorizedException('Authenticated_Session is required');
-      }
-      const minutes = await this.sessionMinutes();
-      if (
-        minutes !== null &&
-        session.createdAt.getTime() + minutes * 60_000 <= Date.now()
-      ) {
-        throw new UnauthorizedException('Authenticated_Session is required');
-      }
+    // Every token carries a session id (BE-P0-05). AuthService.signIn is the
+    // only signer and has always set sid since sessions were added, and the
+    // 60-minute lifetime means no older token is still valid.
+    if (typeof payload.sid !== 'string' || !UUID.test(payload.sid)) {
+      throw new UnauthorizedException('Authenticated_Session is required');
+    }
+    const session = await this.prisma.userSession.findUnique({
+      where: { id: payload.sid },
+    });
+    if (!session || session.userId !== user.id || session.revokedAt) {
+      throw new UnauthorizedException('Authenticated_Session is required');
+    }
+    const minutes = await this.sessionMinutes();
+    if (
+      minutes !== null &&
+      session.createdAt.getTime() + minutes * 60_000 <= Date.now()
+    ) {
+      throw new UnauthorizedException('Authenticated_Session is required');
     }
     if (await this.passwordChangedAfter(user.id, payload.iat)) {
       throw new UnauthorizedException('Authenticated_Session is required');

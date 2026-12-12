@@ -41,6 +41,7 @@ interface Store {
   staff: StaffMember[];
   users: UserRow[];
   audits: AuditRow[];
+  revokedSessionUsers: string[];
   clock: number;
 }
 
@@ -56,6 +57,7 @@ function createHarness(partial: Partial<Store> = {}) {
     staff: [],
     users: [],
     audits: [],
+    revokedSessionUsers: [],
     clock: 0,
     ...partial,
   };
@@ -79,7 +81,11 @@ function createHarness(partial: Partial<Store> = {}) {
           : null,
     },
     roleTemplate: {
-      findUnique: async ({ where }: { where: { name?: string; id?: string } }) => {
+      findUnique: async ({
+        where,
+      }: {
+        where: { name?: string; id?: string };
+      }) => {
         const row = store.templates.find(
           (item) => item.name === where.name || item.id === where.id,
         );
@@ -132,15 +138,27 @@ function createHarness(partial: Partial<Store> = {}) {
       },
     },
     staffMember: {
-      count: async ({ where }: { where: { gymId: string; disabledAt: null } }) =>
-        store.staff.filter((row) => row.gymId === where.gymId && row.disabledAt === null).length,
+      count: async ({
+        where,
+      }: {
+        where: { gymId: string; disabledAt: null };
+      }) =>
+        store.staff.filter(
+          (row) => row.gymId === where.gymId && row.disabledAt === null,
+        ).length,
       findMany: async ({ where }: { where: { gymId: string } }) =>
         store.staff
           .filter((row) => row.gymId === where.gymId)
           .sort(byCreated)
           .map(withRelations),
-      findFirst: async ({ where }: { where: { id: string; gymId: string } }) => {
-        const row = store.staff.find((item) => item.id === where.id && item.gymId === where.gymId);
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; gymId: string };
+      }) => {
+        const row = store.staff.find(
+          (item) => item.id === where.id && item.gymId === where.gymId,
+        );
         return row ? withRelations(row) : null;
       },
       findUnique: async ({ where }: { where: { userId: string } }) => {
@@ -150,7 +168,11 @@ function createHarness(partial: Partial<Store> = {}) {
         }
         return { ...withRelations(row), gym: gymRow() };
       },
-      create: async ({ data }: { data: Omit<StaffMember, 'id' | 'disabledAt' | 'createdAt'> }) => {
+      create: async ({
+        data,
+      }: {
+        data: Omit<StaffMember, 'id' | 'disabledAt' | 'createdAt'>;
+      }) => {
         store.clock += 1;
         const row: StaffMember = {
           ...data,
@@ -179,7 +201,11 @@ function createHarness(partial: Partial<Store> = {}) {
       },
     },
     auditLog: {
-      create: async ({ data }: { data: Omit<AuditRow, 'id' | 'createdAt'> & { gymId?: string } }) => {
+      create: async ({
+        data,
+      }: {
+        data: Omit<AuditRow, 'id' | 'createdAt'> & { gymId?: string };
+      }) => {
         store.clock += 1;
         const row: AuditRow = {
           gymId: data.gymId ?? null,
@@ -197,11 +223,29 @@ function createHarness(partial: Partial<Store> = {}) {
       findMany: async ({ where }: { where: { gymId: string | null } }) =>
         store.audits
           .filter((row) => row.gymId === where.gymId)
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+          .sort(
+            (a, b) =>
+              b.createdAt.getTime() - a.createdAt.getTime() ||
+              (a.id < b.id ? 1 : -1),
+          )
           .map((row) => ({
             ...row,
-            actor: { email: store.users.find((user) => user.id === row.actorUserId)?.email ?? 'owner@gym.test' },
+            actor: {
+              email:
+                store.users.find((user) => user.id === row.actorUserId)
+                  ?.email ?? 'owner@gym.test',
+            },
           })),
+    },
+    userSession: {
+      updateMany: async ({
+        where,
+      }: {
+        where: { userId: string; revokedAt: null };
+      }) => {
+        store.revokedSessionUsers.push(where.userId);
+        return { count: 1 };
+      },
     },
     $queryRaw: async () => [],
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -286,8 +330,13 @@ function template(
   };
 }
 
-function byCreated(a: { createdAt: Date; id: string }, b: { createdAt: Date; id: string }) {
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
+function byCreated(
+  a: { createdAt: Date; id: string },
+  b: { createdAt: Date; id: string },
+) {
+  return (
+    a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1)
+  );
 }
 
 const body = {
@@ -329,7 +378,9 @@ describe('StaffService', () => {
     expect(created.view).toBe(true);
     expect(created.create).toBe(false);
     open.store.maxStaff = 0;
-    const updated = await open.service.update(OWNER, created.id, { fullName: 'Ria S.' });
+    const updated = await open.service.update(OWNER, created.id, {
+      fullName: 'Ria S.',
+    });
     expect(updated.fullName).toBe('Ria S.');
   });
 
@@ -347,9 +398,9 @@ describe('StaffService', () => {
       gymId: OTHER,
       userId: crypto.randomUUID(),
     });
-    await expect(harness.service.update(OWNER, outsider, { title: 'reception' })).rejects.toThrow(
-      new NotFoundException('Staff member was not found'),
-    );
+    await expect(
+      harness.service.update(OWNER, outsider, { title: 'reception' }),
+    ).rejects.toThrow(new NotFoundException('Staff member was not found'));
     expect(harness.store.audits).toHaveLength(1);
   });
 
@@ -357,18 +408,33 @@ describe('StaffService', () => {
     const harness = createHarness({ maxStaff: 1 });
     const first = await harness.service.create(OWNER, body);
     await harness.service.disable(OWNER, first.id);
+    // BE-P0-05: disabling revokes that account's open sessions.
+    const disabledUser = harness.store.staff.find(
+      (row) => row.id === first.id,
+    )?.userId;
+    expect(harness.store.revokedSessionUsers).toEqual([disabledUser]);
     await expect(harness.service.disable(OWNER, first.id)).rejects.toThrow(
       'Staff member is already disabled',
     );
-    const second = await harness.service.create(OWNER, { ...body, email: 'b@gym.test' });
-    await expect(harness.service.enable(OWNER, first.id)).rejects.toThrow('Staff limit reached');
-    expect(harness.store.staff.find((row) => row.id === first.id)?.disabledAt).not.toBeNull();
+    const second = await harness.service.create(OWNER, {
+      ...body,
+      email: 'b@gym.test',
+    });
+    await expect(harness.service.enable(OWNER, first.id)).rejects.toThrow(
+      'Staff limit reached',
+    );
+    expect(
+      harness.store.staff.find((row) => row.id === first.id)?.disabledAt,
+    ).not.toBeNull();
     expect(second.disabled).toBe(false);
   });
 
   it('leaves stored staff flags unchanged when a template is edited', async () => {
     const harness = createHarness();
-    const created = await harness.service.create(OWNER, { ...body, template: 'Manager' });
+    const created = await harness.service.create(OWNER, {
+      ...body,
+      template: 'Manager',
+    });
     await harness.service.updateTemplate(OWNER, 'Manager', { manage: true });
     const stored = harness.store.staff.find((row) => row.id === created.id);
     expect(stored?.canManage).toBe(false);
@@ -382,7 +448,9 @@ describe('StaffService', () => {
   it('records a password change without the password', async () => {
     const harness = createHarness();
     const created = await harness.service.create(OWNER, body);
-    await harness.service.update(OWNER, created.id, { password: 'next-password' });
+    await harness.service.update(OWNER, created.id, {
+      password: 'next-password',
+    });
     const detail = JSON.stringify(harness.store.audits.at(-1)?.detail);
     expect(detail).toContain('passwordChanged');
     expect(detail).not.toContain('next-password');
@@ -397,12 +465,12 @@ describe('StaffService', () => {
     );
     expect(harness.store.audits).toHaveLength(0);
     const again = createHarness();
-    await expect(again.service.updateTemplate(OWNER, 'Nope', { view: false })).rejects.toThrow(
-      'Role template was not found',
-    );
-    await expect(again.service.updateTemplate(OWNER, 'Owner', {})).rejects.toThrow(
-      'Role template values are not valid',
-    );
+    await expect(
+      again.service.updateTemplate(OWNER, 'Nope', { view: false }),
+    ).rejects.toThrow('Role template was not found');
+    await expect(
+      again.service.updateTemplate(OWNER, 'Owner', {}),
+    ).rejects.toThrow('Role template values are not valid');
     expect(again.store.audits).toHaveLength(0);
   });
 
@@ -414,12 +482,16 @@ describe('StaffService', () => {
     });
     const created = await harness.service.create(OWNER, body);
     const staffUserId = harness.store.staff[0]!.userId;
-    await expect(harness.service.gymForCaller(staffUserId)).resolves.toMatchObject({ id: GYM });
+    await expect(
+      harness.service.gymForCaller(staffUserId),
+    ).resolves.toMatchObject({ id: GYM });
     await harness.service.disable(OWNER, created.id);
-    await expect(harness.service.gymForCaller(staffUserId)).rejects.toBeInstanceOf(
-      ForbiddenException,
+    await expect(
+      harness.service.gymForCaller(staffUserId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(harness.service.gymForCaller('missing')).rejects.toThrow(
+      'Gym was not found',
     );
-    await expect(harness.service.gymForCaller('missing')).rejects.toThrow('Gym was not found');
   });
 });
 
@@ -447,7 +519,9 @@ describe('staff permission properties', () => {
       fc.asyncProperty(flagRecord, flagRecord, async (edited, direct) => {
         const harness = createHarness();
         const created = await harness.service.create(OWNER, body);
-        const original = harness.store.staff.find((row) => row.id === created.id);
+        const original = harness.store.staff.find(
+          (row) => row.id === created.id,
+        );
         const templateId = original?.templateId;
         const flags = {
           canView: original?.canView,
@@ -455,18 +529,24 @@ describe('staff permission properties', () => {
           canManage: original?.canManage,
         };
         await harness.service.updateTemplate(OWNER, 'Staff', edited);
-        const afterEdit = harness.store.staff.find((row) => row.id === created.id);
+        const afterEdit = harness.store.staff.find(
+          (row) => row.id === created.id,
+        );
         expect(afterEdit).toMatchObject({ ...flags, templateId });
         const patched = await harness.service.update(OWNER, created.id, {
           view: direct.view,
         });
-        expect(harness.store.staff.find((row) => row.id === created.id)?.templateId).toBe(
-          templateId,
-        );
+        expect(
+          harness.store.staff.find((row) => row.id === created.id)?.templateId,
+        ).toBe(templateId);
         expect(patched.view).toBe(direct.view);
         await harness.service.update(OWNER, created.id, { template: 'Staff' });
-        const template = harness.store.templates.find((row) => row.name === 'Staff');
-        expect(harness.store.staff.find((row) => row.id === created.id)).toMatchObject({
+        const template = harness.store.templates.find(
+          (row) => row.name === 'Staff',
+        );
+        expect(
+          harness.store.staff.find((row) => row.id === created.id),
+        ).toMatchObject({
           canView: template?.canView,
           canCreate: template?.canCreate,
           canManage: template?.canManage,
@@ -480,7 +560,9 @@ describe('staff permission properties', () => {
     await fc.assert(
       fc.asyncProperty(flagRecord, async (flags) => {
         const rejected = createHarness({ maxStaff: 0 });
-        await expect(rejected.service.create(OWNER, body)).rejects.toThrow('Staff limit reached');
+        await expect(rejected.service.create(OWNER, body)).rejects.toThrow(
+          'Staff limit reached',
+        );
         expect(rejected.store.audits).toHaveLength(0);
 
         const harness = createHarness();
@@ -500,7 +582,9 @@ describe('staff permission properties', () => {
         expect(templateAudit?.action).toBe('template_updated');
         expect(templateAudit?.gymId).toBeNull();
         expect(containsSecret(templateAudit?.detail)).toBe(false);
-        expect(harness.store.staff.find((row) => row.id === created.id)?.canView).toBe(true);
+        expect(
+          harness.store.staff.find((row) => row.id === created.id)?.canView,
+        ).toBe(true);
       }),
       { numRuns: 25 },
     );

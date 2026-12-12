@@ -222,6 +222,11 @@ export class StaffService {
         data: { disabledAt: now },
         include: staffInclude,
       });
+      // BE-P0-05: a disabled staff account's existing tokens stop working.
+      await tx.userSession.updateMany({
+        where: { userId: staff.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
       await this.auditStaffState(tx, ownerId, staff, 'staff_disabled');
       return toStaff(staff);
     });
@@ -319,7 +324,13 @@ export class StaffService {
       detail: row.detail,
       createdAt: row.createdAt.toISOString(),
     }));
-    return pageBody('entries', entries, query.limit, query.cursor, (row) => row.id);
+    return pageBody(
+      'entries',
+      entries,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
   }
 
   async gymForCaller(userId: string): Promise<GymResponse> {
