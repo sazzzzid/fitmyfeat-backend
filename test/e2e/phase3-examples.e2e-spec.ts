@@ -24,8 +24,13 @@ describe('phase 3 acceptance examples', () => {
     method: 'cash',
   };
 
-  async function allowMembers(gymId: string, maxMembers: number | null): Promise<void> {
-    const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
+  async function allowMembers(
+    gymId: string,
+    maxMembers: number | null,
+  ): Promise<void> {
+    const plan = await platform.prisma.plan.findUniqueOrThrow({
+      where: { code: 'pro' },
+    });
     const end = new Date(Date.now() + 30 * 86_400_000);
     await platform.prisma.subscription.create({
       data: {
@@ -63,13 +68,20 @@ describe('phase 3 acceptance examples', () => {
       .post('/auth/register')
       .send({ email: 'nomembergym@gym.test', password: 'owner-password' })
       .expect(201);
-    const token = await signIn(platform.app, 'nomembergym@gym.test', 'owner-password');
+    const token = await signIn(
+      platform.app,
+      'nomembergym@gym.test',
+      'owner-password',
+    );
     await request(server())
       .get('/members')
       .set(as(token))
       .expect(404)
       .expect({ statusCode: 404, message: 'Gym was not found' });
-    const pendingGym = await request(server()).post('/gyms').set(as(token)).expect(201);
+    const pendingGym = await request(server())
+      .post('/gyms')
+      .set(as(token))
+      .expect(201);
     // Switches on, so the service's active-gym check is what answers.
     await enableAllGymFeatures(platform, pendingGym.body.id as string);
     await request(server())
@@ -77,7 +89,10 @@ describe('phase 3 acceptance examples', () => {
       .set(as(token))
       .send({ fullName: 'Asha Rao', contact: '555', gender: 'female' })
       .expect(409)
-      .expect({ statusCode: 409, message: 'Member management requires an active gym' });
+      .expect({
+        statusCode: 409,
+        message: 'Member management requires an active gym',
+      });
 
     const owner = await activeGymOwner(platform, 'seats@gym.test');
     await request(server())
@@ -87,7 +102,11 @@ describe('phase 3 acceptance examples', () => {
       .expect(409)
       .expect({ statusCode: 409, message: 'Member limit reached' });
     await allowMembers(owner.gymId, 1);
-    const created = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555', gender: 'female' }).expect(201);
+    const created = await postMember(server(), owner.token, {
+      fullName: 'Asha Rao',
+      contact: '555',
+      gender: 'female',
+    }).expect(201);
     expect(created.body.membership).toBeNull();
     expect(created.body.gender).toBe('female');
     await request(server())
@@ -107,13 +126,20 @@ describe('phase 3 acceptance examples', () => {
   it('assigns, renews, freezes, and keeps the snapshot', async () => {
     const owner = await activeGymOwner(platform, 'membership@gym.test');
     await allowMembers(owner.gymId, null);
-    const member =     await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555', notes: 'front desk' }).expect(201);
+    const member = await postMember(server(), owner.token, {
+      fullName: 'Asha Rao',
+      contact: '555',
+      notes: 'front desk',
+    }).expect(201);
     await request(server())
       .post('/membership-products')
       .set(as(owner.token))
       .send({ name: '   ', price: 1, durationDays: 30 })
       .expect(400)
-      .expect({ statusCode: 400, message: 'Membership product values are not valid' });
+      .expect({
+        statusCode: 400,
+        message: 'Membership product values are not valid',
+      });
     const product = await request(server())
       .post('/membership-products')
       .set(as(owner.token))
@@ -143,7 +169,10 @@ describe('phase 3 acceptance examples', () => {
       .set(as(owner.token))
       .send({ name: 'Monthly Plus', price: 2000 })
       .expect(200);
-    const listed = await request(server()).get('/members').set(as(owner.token)).expect(200);
+    const listed = await request(server())
+      .get('/members')
+      .set(as(owner.token))
+      .expect(200);
     expect(listed.body.members[0].membership).toMatchObject({
       productName: 'Monthly',
       price: 1500,
@@ -184,9 +213,9 @@ describe('phase 3 acceptance examples', () => {
       productName: 'Monthly Plus',
       price: 2000,
     });
-    expect(Date.parse(renewed.body.membership.currentPeriodStart)).toBeGreaterThan(
-      Date.now() - 60_000,
-    );
+    expect(
+      Date.parse(renewed.body.membership.currentPeriodStart),
+    ).toBeGreaterThan(Date.now() - 60_000);
   }, 60_000);
 
   it('does not let one owner read or change another gym', async () => {
@@ -194,7 +223,10 @@ describe('phase 3 acceptance examples', () => {
     const second = await activeGymOwner(platform, 'owner-b@gym.test');
     await allowMembers(first.gymId, null);
     await allowMembers(second.gymId, null);
-    const member =     await postMember(server(), first.token, { fullName: 'Asha Rao', contact: '555' }).expect(201);
+    const member = await postMember(server(), first.token, {
+      fullName: 'Asha Rao',
+      contact: '555',
+    }).expect(201);
     const product = await request(server())
       .post('/membership-products')
       .set(as(first.token))
@@ -211,10 +243,17 @@ describe('phase 3 acceptance examples', () => {
       .set(as(second.token))
       .send({ productId: product.body.id, ...payment })
       .expect(404);
-    const secondList = await request(server()).get('/members').set(as(second.token)).expect(200);
+    const secondList = await request(server())
+      .get('/members')
+      .set(as(second.token))
+      .expect(200);
     expect(secondList.body.members).toEqual([]);
     expect(
-      (await platform.prisma.member.findUniqueOrThrow({ where: { id: member.body.id } })).fullName,
+      (
+        await platform.prisma.member.findUniqueOrThrow({
+          where: { id: member.body.id },
+        })
+      ).fullName,
     ).toBe('Asha Rao');
   }, 90_000);
 });

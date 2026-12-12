@@ -31,16 +31,22 @@ describe('gym feature permissions', () => {
 
   it('keeps each gym separate and records only a real change', async () => {
     const admin = await adminToken(platform.app);
-    const gymA = await activeGymOwner(platform, 'gym-a@gym.test', undefined, { features: 'none' });
-    const gymB = await activeGymOwner(platform, 'gym-b@gym.test', undefined, { features: 'none' });
+    const gymA = await activeGymOwner(platform, 'gym-a@gym.test', undefined, {
+      features: 'none',
+    });
+    const gymB = await activeGymOwner(platform, 'gym-b@gym.test', undefined, {
+      features: 'none',
+    });
 
     const listed = await request(server())
       .get(`/admin/gyms/${gymA.gymId}/permissions`)
       .set(as(admin))
       .expect(200);
-    expect(listed.body.permissions.map((row: { permission: string }) => row.permission)).toEqual([
-      ...GYM_FEATURE_PERMISSIONS,
-    ]);
+    expect(
+      listed.body.permissions.map(
+        (row: { permission: string }) => row.permission,
+      ),
+    ).toEqual([...GYM_FEATURE_PERMISSIONS]);
     const enabled = listed.body.permissions
       .filter((row: { enabled: boolean }) => row.enabled)
       .map((row: { permission: string }) => row.permission);
@@ -95,15 +101,23 @@ describe('gym feature permissions', () => {
       include: { permissions: { include: { permission: true } } },
     });
     expect(
-      ownerRole.permissions.find((row) => row.permission.name === 'manage_members')?.enabled,
+      ownerRole.permissions.find(
+        (row) => row.permission.name === 'manage_members',
+      )?.enabled,
     ).toBe(true);
 
-    const me = await request(server()).get('/auth/me').set(as(gymA.token)).expect(200);
+    const me = await request(server())
+      .get('/auth/me')
+      .set(as(gymA.token))
+      .expect(200);
     expect(me.body.permissions).toContain('manage_members');
     expect(me.body.permissions).not.toContain('manage_staff');
     expect(me.body.permissions).not.toContain('membership_plans');
     expect(me.body.permissions).not.toContain('attendance');
-    const otherMe = await request(server()).get('/auth/me').set(as(gymB.token)).expect(200);
+    const otherMe = await request(server())
+      .get('/auth/me')
+      .set(as(gymB.token))
+      .expect(200);
     expect(otherMe.body.permissions).not.toContain('manage_members');
 
     await request(server())
@@ -125,15 +139,24 @@ describe('gym feature permissions', () => {
       .get('/admin/gyms/not-a-uuid/permissions')
       .set(as(admin))
       .expect(404);
-    await platform.prisma.gymFeaturePermission.deleteMany({ where: { gymId: gymB.gymId } });
+    await platform.prisma.gymFeaturePermission.deleteMany({
+      where: { gymId: gymB.gymId },
+    });
     const missing = await request(server())
       .get(`/admin/gyms/${gymB.gymId}/permissions`)
       .set(as(admin))
       .expect(409);
     expect(missing.body.message).toBe('Gym permissions are not initialized');
 
-    const roles = await request(server()).get('/roles').set(as(admin)).expect(200);
-    expect(roles.body.roles.some((role: { name: string }) => role.name === 'Gym_Owner')).toBe(true);
+    const roles = await request(server())
+      .get('/roles')
+      .set(as(admin))
+      .expect(200);
+    expect(
+      roles.body.roles.some(
+        (role: { name: string }) => role.name === 'Gym_Owner',
+      ),
+    ).toBe(true);
     await request(server()).get('/role-templates').set(as(admin)).expect(200);
     const signedIn = await request(server())
       .post('/auth/sign-in')
@@ -144,8 +167,15 @@ describe('gym feature permissions', () => {
 
   it('blocks staff by the gym feature and by the staff flag, without changing the flag', async () => {
     const admin = await adminToken(platform.app);
-    const owner = await activeGymOwner(platform, 'staff-gym@gym.test', undefined, { features: 'none' });
-    const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
+    const owner = await activeGymOwner(
+      platform,
+      'staff-gym@gym.test',
+      undefined,
+      { features: 'none' },
+    );
+    const plan = await platform.prisma.plan.findUniqueOrThrow({
+      where: { code: 'pro' },
+    });
     await platform.prisma.subscription.create({
       data: {
         gymId: owner.gymId,
@@ -182,7 +212,11 @@ describe('gym feature permissions', () => {
         template: 'Staff',
       })
       .expect(201);
-    const staffToken = await signIn(platform.app, 'viewer@gym.test', 'staff-password');
+    const staffToken = await signIn(
+      platform.app,
+      'viewer@gym.test',
+      'staff-password',
+    );
     await request(server()).get('/members').set(as(staffToken)).expect(200);
 
     await request(server())
@@ -221,7 +255,11 @@ describe('gym feature permissions', () => {
       .set(as(admin))
       .send({ email: 'platform@gym.test', roleName: 'Platform_Admin' })
       .expect(200);
-    const platformToken = await signIn(platform.app, 'platform@gym.test', 'platform-password');
+    const platformToken = await signIn(
+      platform.app,
+      'platform@gym.test',
+      'platform-password',
+    );
     await request(server())
       .get(`/admin/gyms/${owner.gymId}/permissions`)
       .set(as(platformToken))
@@ -234,19 +272,33 @@ describe('gym feature permissions', () => {
       .post('/auth/register')
       .send({ email: 'new-owner@gym.test', password: 'owner-password' })
       .expect(201);
-    const token = await signIn(platform.app, 'new-owner@gym.test', 'owner-password');
+    const token = await signIn(
+      platform.app,
+      'new-owner@gym.test',
+      'owner-password',
+    );
     const created = await request(serverHttp)
       .post('/gyms')
       .set(as(token))
       .expect(201);
     expect(
-      await platform.prisma.gymFeaturePermission.count({ where: { gymId: created.body.id } }),
+      await platform.prisma.gymFeaturePermission.count({
+        where: { gymId: created.body.id },
+      }),
     ).toBe(GYM_FEATURE_PERMISSIONS.length);
 
-    const second = await request(serverHttp).post('/gyms').set(as(token)).expect(409);
+    const second = await request(serverHttp)
+      .post('/gyms')
+      .set(as(token))
+      .expect(409);
     expect(second.body.message).toBe('Gym already exists');
 
-    const owner = await activeGymOwner(platform, 'locked-owner@gym.test', undefined, { features: 'none' });
+    const owner = await activeGymOwner(
+      platform,
+      'locked-owner@gym.test',
+      undefined,
+      { features: 'none' },
+    );
     const locked = await request(serverHttp)
       .patch('/gyms/me/profile')
       .set(as(owner.token))

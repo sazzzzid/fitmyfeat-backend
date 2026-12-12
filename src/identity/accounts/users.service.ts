@@ -14,7 +14,10 @@ import {
   type RoleFacts,
 } from '../../platform/access-control/public.js';
 import { classifyEmail } from '../../shared/http/validation/email-address.js';
-import { pageBody, searchNeedle } from '../../shared/http/pagination/list-query.js';
+import {
+  pageBody,
+  searchNeedle,
+} from '../../shared/http/pagination/list-query.js';
 import { isUniqueViolation } from '../../infrastructure/persistence/prisma/prisma-error.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
 import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
@@ -46,7 +49,9 @@ export class UsersService {
     private readonly auth: AuthService,
   ) {}
 
-  async list(query: { q?: string; limit?: number; cursor?: string } = {}): Promise<{
+  async list(
+    query: { q?: string; limit?: number; cursor?: string } = {},
+  ): Promise<{
     users: Array<{ email: string; role: string }>;
     nextCursor?: string | null;
   }> {
@@ -60,12 +65,21 @@ export class UsersService {
       .map((user) => ({ id: user.id, email: user.email, role: user.role.name }))
       .sort(
         (a, b) =>
-          a.email.localeCompare(b.email) || (a.id ?? '').localeCompare(b.id ?? ''),
+          a.email.localeCompare(b.email) ||
+          (a.id ?? '').localeCompare(b.id ?? ''),
       );
-    const page = pageBody('users', listed, query.limit, query.cursor, (row) => row.id);
+    const page = pageBody(
+      'users',
+      listed,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
     return {
       users: page.users.map(({ email, role }) => ({ email, role })),
-      ...(query.limit !== undefined ? { nextCursor: page.nextCursor ?? null } : {}),
+      ...(query.limit !== undefined
+        ? { nextCursor: page.nextCursor ?? null }
+        : {}),
     };
   }
 
@@ -83,7 +97,12 @@ export class UsersService {
     }
     const user = await this.prisma.userAccount.findUnique({
       where: { emailKey: email.emailKey },
-      select: { id: true, email: true, roleId: true, role: { select: ROLE_FACTS_SELECT } },
+      select: {
+        id: true,
+        email: true,
+        roleId: true,
+        role: { select: ROLE_FACTS_SELECT },
+      },
     });
     const role = await this.prisma.role.findUnique({
       where: { name: roleName },
@@ -113,7 +132,10 @@ export class UsersService {
       action: 'assign_role',
     });
     await this.prisma.$transaction(async (tx) => {
-      if (user.role.name === ROLE_NAMES.superAdmin && role.name !== ROLE_NAMES.superAdmin) {
+      if (
+        user.role.name === ROLE_NAMES.superAdmin &&
+        role.name !== ROLE_NAMES.superAdmin
+      ) {
         await assertSuperAdminRemains(tx, user.id);
       }
       // Compare-and-set: the authority check above was made against this roleId.
@@ -124,7 +146,13 @@ export class UsersService {
       if (updated.count !== 1) {
         throw new ConflictException(ROLE_ASSIGNMENT_CONFLICT);
       }
-      await this.audit(actorId, user.id, 'user_role_assigned', { role: role.name }, tx);
+      await this.audit(
+        actorId,
+        user.id,
+        'user_role_assigned',
+        { role: role.name },
+        tx,
+      );
     });
     logSecurityEvent('role_assigned', {
       actorUserId: actorId,
@@ -181,7 +209,12 @@ export class UsersService {
     return toUser(await this.requireUser(id));
   }
 
-  async update(actorId: string, id: string, displayName: unknown, contact: unknown) {
+  async update(
+    actorId: string,
+    id: string,
+    displayName: unknown,
+    contact: unknown,
+  ) {
     const user = await this.requireUser(id);
     await this.assertCanManage(actorId, user, 'update_user');
     if (user.role.name !== ROLE_NAMES.gymOwner || user.staffMember) {
@@ -195,7 +228,9 @@ export class UsersService {
       create: { userId: id, displayName, contact },
       update: { displayName, contact },
     });
-    await this.audit(actorId, id, 'user_updated', { fields: ['displayName', 'contact'] });
+    await this.audit(actorId, id, 'user_updated', {
+      fields: ['displayName', 'contact'],
+    });
     return toUser(await this.requireUser(id));
   }
 
@@ -270,7 +305,13 @@ export class UsersService {
       result: row.result,
       createdAt: row.createdAt.toISOString(),
     }));
-    return pageBody('logins', entries, query.limit, query.cursor, (row) => row.id);
+    return pageBody(
+      'logins',
+      entries,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
   }
 
   async history(id: string, query: { limit?: number; cursor?: string }) {
@@ -287,7 +328,13 @@ export class UsersService {
       detail: row.detail,
       createdAt: row.createdAt.toISOString(),
     }));
-    return pageBody('entries', entries, query.limit, query.cursor, (row) => row.id);
+    return pageBody(
+      'entries',
+      entries,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
   }
 
   async sessions(actorId: string, id: string) {
@@ -341,7 +388,11 @@ export class UsersService {
     return { revoked: updated.count };
   }
 
-  async assignOrganization(actorId: string, id: string, organizationId: unknown) {
+  async assignOrganization(
+    actorId: string,
+    id: string,
+    organizationId: unknown,
+  ) {
     if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
       throw new NotFoundException('Organization was not found');
     }
@@ -350,7 +401,9 @@ export class UsersService {
     if (user.role.name !== ROLE_NAMES.gymOwner || user.staffMember) {
       throw new ConflictException('Owner account is required');
     }
-    const gym = await this.prisma.gym.findUnique({ where: { id: organizationId } });
+    const gym = await this.prisma.gym.findUnique({
+      where: { id: organizationId },
+    });
     if (!gym) {
       throw new NotFoundException('Organization was not found');
     }
@@ -502,7 +555,12 @@ export class UsersService {
         role: true,
         ownerProfile: true,
         gym: { select: { id: true, gymName: true, status: true } },
-        staffMember: { select: { gymId: true, gym: { select: { id: true, gymName: true, status: true } } } },
+        staffMember: {
+          select: {
+            gymId: true,
+            gym: { select: { id: true, gymName: true, status: true } },
+          },
+        },
       },
     });
     if (!user) {

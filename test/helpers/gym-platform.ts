@@ -18,9 +18,18 @@ import { TINY_PNG } from './tiny-png.js';
 export function postMember(
   server: Parameters<typeof request>[0],
   authorization: string | { Authorization: string },
-  fields: { fullName: string; contact: string; notes?: string; tags?: string[]; gender?: 'male' | 'female' | 'other' },
+  fields: {
+    fullName: string;
+    contact: string;
+    notes?: string;
+    tags?: string[];
+    gender?: 'male' | 'female' | 'other';
+  },
 ) {
-  const header = typeof authorization === 'string' ? { Authorization: `Bearer ${authorization}` } : authorization;
+  const header =
+    typeof authorization === 'string'
+      ? { Authorization: `Bearer ${authorization}` }
+      : authorization;
   let pending = request(server)
     .post('/members')
     .set(header)
@@ -33,7 +42,10 @@ export function postMember(
   if (fields.tags !== undefined) {
     pending = pending.field('tags', JSON.stringify(fields.tags));
   }
-  return pending.attach('image', TINY_PNG, { filename: 'member.png', contentType: 'image/png' });
+  return pending.attach('image', TINY_PNG, {
+    filename: 'member.png',
+    contentType: 'image/png',
+  });
 }
 
 export interface GymPlatform {
@@ -199,7 +211,10 @@ export async function activeGymOwner(
   await request(server)
     .post('/gyms/me/logo')
     .set('Authorization', `Bearer ${token}`)
-    .attach('logo', TINY_PNG, { filename: 'logo.png', contentType: 'image/png' })
+    .attach('logo', TINY_PNG, {
+      filename: 'logo.png',
+      contentType: 'image/png',
+    })
     .expect(200);
   await request(server)
     .patch('/gyms/me/profile')
@@ -231,7 +246,10 @@ export async function activeGymOwner(
 }
 
 /** Turns on every gym feature switch for one gym, as a Super_Admin would. */
-export async function enableAllGymFeatures(platform: GymPlatform, gymId: string): Promise<void> {
+export async function enableAllGymFeatures(
+  platform: GymPlatform,
+  gymId: string,
+): Promise<void> {
   await platform.prisma.gymFeaturePermission.updateMany({
     where: { gymId },
     data: { enabled: true },

@@ -40,10 +40,10 @@ describe('dashboard counts', () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 0, max: 3 }),
-        fc.array(
-          fc.constantFrom('setup_in_progress', 'pending', 'active'),
-          { minLength: 0, maxLength: 4 },
-        ),
+        fc.array(fc.constantFrom('setup_in_progress', 'pending', 'active'), {
+          minLength: 0,
+          maxLength: 4,
+        }),
         async (extraUsers, statuses) => {
           const createdUsers = extraUsers + statuses.length;
           for (let index = 0; index < createdUsers; index += 1) {
@@ -71,7 +71,9 @@ describe('dashboard counts', () => {
           const [userCount, setupInProgressCount, pendingCount, activeCount] =
             await Promise.all([
               platform.prisma.userAccount.count(),
-              platform.prisma.gym.count({ where: { status: 'setup_in_progress' } }),
+              platform.prisma.gym.count({
+                where: { status: 'setup_in_progress' },
+              }),
               platform.prisma.gym.count({ where: { status: 'pending' } }),
               platform.prisma.gym.count({ where: { status: 'active' } }),
             ]);

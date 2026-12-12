@@ -34,7 +34,10 @@ const SEEDED_PLATFORM_ROLES = Object.fromEntries(
   PLATFORM_ROLE_SEEDS.map((seed) => [
     seed.name,
     Object.fromEntries(
-      PHASE_2.map((permission) => [permission, (seed.permissions as readonly string[]).includes(permission)]),
+      PHASE_2.map((permission) => [
+        permission,
+        (seed.permissions as readonly string[]).includes(permission),
+      ]),
     ) as Record<(typeof PHASE_2)[number], boolean>,
   ]),
 );
@@ -75,7 +78,10 @@ describe('permission backfill', () => {
       include: { role: true, permission: true },
     });
     return new Map(
-      rows.map((row) => [`${row.role.name}:${row.permission.name}`, row.enabled]),
+      rows.map((row) => [
+        `${row.role.name}:${row.permission.name}`,
+        row.enabled,
+      ]),
     );
   }
 
@@ -112,7 +118,11 @@ describe('permission backfill', () => {
             const response = await request(server)
               .patch('/roles/permissions')
               .set('Authorization', `Bearer ${admin}`)
-              .send({ roleName, permission: change.permission, state: change.state });
+              .send({
+                roleName,
+                permission: change.permission,
+                state: change.state,
+              });
             expect([200, 400]).toContain(response.status);
           }
 

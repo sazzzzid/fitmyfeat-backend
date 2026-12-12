@@ -67,7 +67,11 @@ describe('canAdministerRole', () => {
   });
 
   it('uses rank, not the role name, for custom roles', () => {
-    expect(canAdministerRole(role('Regional_Lead', 70), role('Area_Desk', 69))).toBe(true);
-    expect(canAdministerRole(role('Area_Desk', 69), role('Regional_Lead', 70))).toBe(false);
+    expect(
+      canAdministerRole(role('Regional_Lead', 70), role('Area_Desk', 69)),
+    ).toBe(true);
+    expect(
+      canAdministerRole(role('Area_Desk', 69), role('Regional_Lead', 70)),
+    ).toBe(false);
   });
 });

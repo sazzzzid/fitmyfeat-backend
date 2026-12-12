@@ -12,23 +12,33 @@ async function controllerWith(queryRaw: () => Promise<unknown>) {
     controllers: [HealthController],
     providers: [HealthService, { provide: PrismaService, useValue: prisma }],
   }).compile();
-  return { controller: app.get(HealthController), service: app.get(HealthService), prisma };
+  return {
+    controller: app.get(HealthController),
+    service: app.get(HealthService),
+    prisma,
+  };
 }
 
 describe('HealthController', () => {
   it('keeps GET / as the legacy alias', async () => {
-    const { controller } = await controllerWith(async () => [{ '?column?': 1 }]);
+    const { controller } = await controllerWith(async () => [
+      { '?column?': 1 },
+    ]);
     expect(controller.getHello()).toBe('Hello World!');
   });
 
   it('answers live without touching the database', async () => {
-    const { controller, prisma } = await controllerWith(async () => [{ '?column?': 1 }]);
+    const { controller, prisma } = await controllerWith(async () => [
+      { '?column?': 1 },
+    ]);
     expect(controller.live()).toEqual({ status: 'ok' });
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('answers ready when SELECT 1 succeeds', async () => {
-    const { controller, prisma } = await controllerWith(async () => [{ '?column?': 1 }]);
+    const { controller, prisma } = await controllerWith(async () => [
+      { '?column?': 1 },
+    ]);
     await expect(controller.ready()).resolves.toEqual({ status: 'ok' });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
@@ -43,7 +53,9 @@ describe('HealthController', () => {
   });
 
   it('returns 503 when the database does not answer within the timeout', async () => {
-    const { service } = await controllerWith(() => new Promise(() => undefined));
+    const { service } = await controllerWith(
+      () => new Promise(() => undefined),
+    );
     await expect(service.ready(20)).rejects.toThrow(
       new ServiceUnavailableException(DATABASE_UNAVAILABLE),
     );

@@ -23,7 +23,9 @@ export class PlatformPolicyGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthenticatedUser }>();
     const path = (request.path ?? request.url ?? '').split('?')[0] ?? '';
     // Health routes skip maintenance and rate limiting, and read no settings,
     // so /health/live never touches the database.

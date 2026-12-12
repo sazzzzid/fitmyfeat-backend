@@ -14,7 +14,10 @@ export const GROUP_VALUES_INVALID = 'Permission group is not valid';
 export const ROLE_RANK_REQUIRED = 'Role is above your rank';
 export const LAST_SUPER_ADMIN = 'At least one active Super_Admin is required';
 
-export const PRIVILEGED_PERMISSIONS = ['manage_roles', 'manage_platform_finance'] as const;
+export const PRIVILEGED_PERMISSIONS = [
+  'manage_roles',
+  'manage_platform_finance',
+] as const;
 
 export const BUILT_IN_ROLES = [
   ROLE_NAMES.superAdmin,
@@ -205,7 +208,10 @@ export interface RoleFacts {
  * only Super_Admin may act on Super_Admin or on a privileged role without
  * being privileged itself.
  */
-export function canAdministerRole(actor: RoleFacts, target: RoleFacts): boolean {
+export function canAdministerRole(
+  actor: RoleFacts,
+  target: RoleFacts,
+): boolean {
   if (actor.name === ROLE_NAMES.superAdmin) {
     return true;
   }
@@ -218,7 +224,10 @@ export function canAdministerRole(actor: RoleFacts, target: RoleFacts): boolean 
   return actor.rank > target.rank;
 }
 
-export function hierarchyIsValid(rank: number, parentRank: number | null): boolean {
+export function hierarchyIsValid(
+  rank: number,
+  parentRank: number | null,
+): boolean {
   return (
     Number.isInteger(rank) &&
     rank >= 0 &&

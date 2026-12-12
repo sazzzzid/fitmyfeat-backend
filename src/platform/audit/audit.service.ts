@@ -4,7 +4,10 @@ import { readApiAccess } from '../../infrastructure/telemetry/platform-telemetry
 import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
-import { ROLE_FACTS_SELECT, assertRoleAuthority } from '../access-control/role-authority.js';
+import {
+  ROLE_FACTS_SELECT,
+  assertRoleAuthority,
+} from '../access-control/role-authority.js';
 import {
   SESSION_NOT_FOUND,
   isRepeatedFailure,
@@ -79,7 +82,11 @@ export class AuditService {
       take: RECENT,
     });
     return {
-      logins: rows.map((row) => ({ id: row.id, result: row.result, createdAt: row.createdAt })),
+      logins: rows.map((row) => ({
+        id: row.id,
+        result: row.result,
+        createdAt: row.createdAt,
+      })),
     };
   }
 
@@ -90,7 +97,9 @@ export class AuditService {
       where: { result: 'invalid_credentials', createdAt: { gte: since } },
       _count: { _all: true },
     });
-    const repeated = grouped.filter((row) => isRepeatedFailure(row._count._all));
+    const repeated = grouped.filter((row) =>
+      isRepeatedFailure(row._count._all),
+    );
     const users = await this.prisma.userAccount.findMany({
       where: { id: { in: repeated.map((row) => row.userId) } },
       select: { id: true, email: true },
@@ -114,7 +123,10 @@ export class AuditService {
           windowMinutes: 60,
         })),
         ...recent.map((row) => ({
-          kind: row.result === 'locked' ? ('locked_sign_in' as const) : ('disabled_sign_in' as const),
+          kind:
+            row.result === 'locked'
+              ? ('locked_sign_in' as const)
+              : ('disabled_sign_in' as const),
           email: row.user.email,
           createdAt: row.createdAt,
         })),
@@ -142,7 +154,10 @@ export class AuditService {
     const id = parseResourceId(sessionId);
     const session = await this.prisma.userSession.findFirst({
       where: { id, revokedAt: null },
-      select: { userId: true, user: { select: { role: { select: ROLE_FACTS_SELECT } } } },
+      select: {
+        userId: true,
+        user: { select: { role: { select: ROLE_FACTS_SELECT } } },
+      },
     });
     if (!session) {
       throw new NotFoundException(SESSION_NOT_FOUND);
@@ -222,7 +237,11 @@ export class AuditService {
     }));
   }
 
-  private async recordView(actorId: string, resourceType: 'organization' | 'user', resourceId: string) {
+  private async recordView(
+    actorId: string,
+    resourceType: 'organization' | 'user',
+    resourceId: string,
+  ) {
     await this.prisma.platformDataAccess.create({
       data: { actorUserId: actorId, resourceType, resourceId },
     });
@@ -239,7 +258,9 @@ export class AuditService {
 
   private async requireUser(id: string) {
     const userId = parseResourceId(id);
-    const user = await this.prisma.userAccount.findUnique({ where: { id: userId } });
+    const user = await this.prisma.userAccount.findUnique({
+      where: { id: userId },
+    });
     if (!user) {
       throw new NotFoundException(USER_NOT_FOUND);
     }

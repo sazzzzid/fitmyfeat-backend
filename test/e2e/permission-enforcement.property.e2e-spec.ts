@@ -32,7 +32,10 @@ const routes: Record<Permission, { method: 'get' | 'post'; path: string }> = {
   manage_platform_finance: { method: 'get', path: '/platform-finance/report' },
   manage_gym_finance: { method: 'get', path: '/gym-finance/income' },
   manage_message_templates: { method: 'get', path: '/message-templates' },
-  manage_communications: { method: 'get', path: '/gym-communications/messages' },
+  manage_communications: {
+    method: 'get',
+    path: '/gym-communications/messages',
+  },
   manage_marketplace: { method: 'get', path: '/marketplace/gyms' },
   manage_gym_marketplace: { method: 'get', path: '/gym-marketplace' },
 };
@@ -72,7 +75,9 @@ describe('permission enforcement', () => {
         // Once this owner has a gym (POST /gyms runs when create_gym is
         // enabled), gym-feature names follow the gym's switch, not the role
         // row. gym-feature-permissions.e2e-spec.ts covers those.
-        fc.constantFrom(...PERMISSIONS.filter((name) => !isGymFeaturePermission(name))),
+        fc.constantFrom(
+          ...PERMISSIONS.filter((name) => !isGymFeaturePermission(name)),
+        ),
         fc.constantFrom('enabled' as const, 'disabled' as const),
         async (permission, state) => {
           await request(server)

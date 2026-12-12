@@ -110,11 +110,17 @@ describe('organization management', () => {
       .post(`/organizations/${id}/verify`)
       .set(as(admin))
       .expect(409)
-      .expect({ statusCode: 409, message: 'Organization information is incomplete' });
+      .expect({
+        statusCode: 409,
+        message: 'Organization information is incomplete',
+      });
     await request(server())
       .post('/gyms/me/logo')
       .set(as(owner))
-      .attach('logo', TINY_PNG, { filename: 'logo.png', contentType: 'image/png' })
+      .attach('logo', TINY_PNG, {
+        filename: 'logo.png',
+        contentType: 'image/png',
+      })
       .expect(200);
     const verified = await request(server())
       .post(`/organizations/${id}/verify`)
@@ -168,7 +174,10 @@ describe('organization management', () => {
       .set(as(owner))
       .send({ fullName: 'Ann Zee', contact: '111222', gender: 'female' })
       .expect(409)
-      .expect({ statusCode: 409, message: 'Member management requires an active gym' });
+      .expect({
+        statusCode: 409,
+        message: 'Member management requires an active gym',
+      });
     const operations = await request(server())
       .get('/dashboard/operations')
       .set(as(admin))
@@ -200,9 +209,9 @@ describe('organization management', () => {
       .query({ status: 'archived' })
       .set(as(admin))
       .expect(200);
-    expect(onlyArchived.body.organizations.map((row: { id: string }) => row.id)).toEqual([
-      id,
-    ]);
+    expect(
+      onlyArchived.body.organizations.map((row: { id: string }) => row.id),
+    ).toEqual([id]);
 
     await request(server())
       .patch(`/organizations/${id}`)
@@ -236,7 +245,9 @@ describe('organization management', () => {
       .get(`/organizations/${id}/history`)
       .set(as(admin))
       .expect(200);
-    const actions = history.body.entries.map((entry: { action: string }) => entry.action);
+    const actions = history.body.entries.map(
+      (entry: { action: string }) => entry.action,
+    );
     expect(actions).toContain('organization_created');
     expect(actions).toContain('organization_suspended');
     expect(actions).toContain('organization_owner_assigned');

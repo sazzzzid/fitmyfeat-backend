@@ -111,7 +111,9 @@ describe('removed classes, workout and diet, inventory, and member app routes', 
 
   it('answers every removed route with a route-not-found 404, even for an active gym owner', async () => {
     const owner = await activeGymOwner(platform, 'removed-routes@gym.test');
-    const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
+    const plan = await platform.prisma.plan.findUniqueOrThrow({
+      where: { code: 'pro' },
+    });
     await platform.prisma.subscription.create({
       data: {
         gymId: owner.gymId,
@@ -125,7 +127,10 @@ describe('removed classes, workout and diet, inventory, and member app routes', 
         currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
       },
     });
-    const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '555-0100' }).expect(201);
+    const member = await postMember(server(), owner.token, {
+      fullName: 'Asha Rao',
+      contact: '555-0100',
+    }).expect(201);
     const memberId = member.body.id as string;
 
     for (const [method, path] of removedRoutes(memberId)) {
@@ -133,11 +138,19 @@ describe('removed classes, workout and diet, inventory, and member app routes', 
         [method](path)
         .set({ Authorization: `Bearer ${owner.token}` })
         .send({});
-      expect({ method, path, status: response.status, body: response.body }).toEqual({
+      expect({
+        method,
+        path,
+        status: response.status,
+        body: response.body,
+      }).toEqual({
         method,
         path,
         status: 404,
-        body: { statusCode: 404, message: `Cannot ${method.toUpperCase()} ${path}` },
+        body: {
+          statusCode: 404,
+          message: `Cannot ${method.toUpperCase()} ${path}`,
+        },
       });
     }
   }, 120_000);
@@ -147,6 +160,10 @@ describe('removed classes, workout and diet, inventory, and member app routes', 
     const as = { Authorization: `Bearer ${owner.token}` };
     await request(server()).get('/member-support/feedback').set(as).expect(200);
     await request(server()).get('/gym/overview').set(as).expect(200);
-    await request(server()).get('/gym-finance/ledger').query({ from: '2026-11-01', to: '2026-11-30' }).set(as).expect(200);
+    await request(server())
+      .get('/gym-finance/ledger')
+      .query({ from: '2026-11-01', to: '2026-11-30' })
+      .set(as)
+      .expect(200);
   }, 60_000);
 });

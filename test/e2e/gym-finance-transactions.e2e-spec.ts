@@ -34,12 +34,19 @@ const TIE = new Date('2026-11-20T09:00:00.000Z');
 const key = (row: Transaction) => `${row.kind}:${row.id}`;
 
 function compare(sort: Sort) {
-  const asc = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+  const asc = (a: string | number, b: string | number) =>
+    a < b ? -1 : a > b ? 1 : 0;
   return (a: Transaction, b: Transaction) => {
     const rest =
       sort === 'oldest'
-        ? asc(a.paidOn, b.paidOn) || asc(a.createdAt, b.createdAt) || asc(a.id, b.id) || asc(a.kind, b.kind)
-        : asc(b.paidOn, a.paidOn) || asc(b.createdAt, a.createdAt) || asc(b.id, a.id) || asc(b.kind, a.kind);
+        ? asc(a.paidOn, b.paidOn) ||
+          asc(a.createdAt, b.createdAt) ||
+          asc(a.id, b.id) ||
+          asc(a.kind, b.kind)
+        : asc(b.paidOn, a.paidOn) ||
+          asc(b.createdAt, a.createdAt) ||
+          asc(b.id, a.id) ||
+          asc(b.kind, a.kind);
     return sort === 'amount' ? asc(b.amount, a.amount) || rest : rest;
   };
 }
@@ -51,14 +58,26 @@ describe('GET /gym-finance/transactions', () => {
 
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const list = (token: string, query: Record<string, string | number | undefined> = {}) =>
-    request(server()).get('/gym-finance/transactions').query(query).set(as(token));
+  const list = (
+    token: string,
+    query: Record<string, string | number | undefined> = {},
+  ) =>
+    request(server())
+      .get('/gym-finance/transactions')
+      .query(query)
+      .set(as(token));
 
-  async function every(token: string, query: Record<string, string | number>): Promise<Transaction[]> {
+  async function every(
+    token: string,
+    query: Record<string, string | number>,
+  ): Promise<Transaction[]> {
     const rows: Transaction[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 50; page += 1) {
-      const response = await list(token, { ...query, ...(cursor ? { cursor } : {}) }).expect(200);
+      const response = await list(token, {
+        ...query,
+        ...(cursor ? { cursor } : {}),
+      }).expect(200);
       rows.push(...(response.body.transactions as Transaction[]));
       cursor = response.body.nextCursor as string | null;
       if (cursor === null) {
@@ -75,7 +94,10 @@ describe('GET /gym-finance/transactions', () => {
       .set(as(token))
       .send({ planCode: 'basic' })
       .expect(201);
-    await request(server()).post(`/subscriptions/${pending.body.id}/mark-paid`).set(as(admin)).expect(200);
+    await request(server())
+      .post(`/subscriptions/${pending.body.id}/mark-paid`)
+      .set(as(admin))
+      .expect(200);
   }
 
   async function memberWithMembership(
@@ -89,18 +111,33 @@ describe('GET /gym-finance/transactions', () => {
       .set(as(token))
       .send({ ...product, durationDays: 30 })
       .expect(201);
-    const member = await postMember(server(), token, { fullName, contact: `${fullName}-contact` }).expect(201);
+    const member = await postMember(server(), token, {
+      fullName,
+      contact: `${fullName}-contact`,
+    }).expect(201);
     await request(server())
       .post(`/members/${member.body.id}/membership`)
       .set(as(token))
       .send({ productId: created.body.id, ...payment })
       .expect(201);
-    return platform.prisma.membership.findUniqueOrThrow({ where: { memberId: member.body.id as string } });
+    return platform.prisma.membership.findUniqueOrThrow({
+      where: { memberId: member.body.id as string },
+    });
   }
 
   async function addPayment(
-    membership: { id: string; memberId: string; gymId: string; productId: string },
-    values: { amount: number; paidOn: string; method: 'cash' | 'upi' | 'card'; createdAt?: Date },
+    membership: {
+      id: string;
+      memberId: string;
+      gymId: string;
+      productId: string;
+    },
+    values: {
+      amount: number;
+      paidOn: string;
+      method: 'cash' | 'upi' | 'card';
+      createdAt?: Date;
+    },
   ) {
     await platform.prisma.membershipPayment.create({
       data: {
@@ -120,7 +157,13 @@ describe('GET /gym-finance/transactions', () => {
 
   async function addExpense(
     gymId: string,
-    values: { category: string; amount: number; paidOn: string; notes?: string; createdAt?: Date },
+    values: {
+      category: string;
+      amount: number;
+      paidOn: string;
+      notes?: string;
+      createdAt?: Date;
+    },
   ) {
     await platform.prisma.expense.create({
       data: {
@@ -171,13 +214,47 @@ describe('GET /gym-finance/transactions', () => {
       { name: 'Quarterly', price: 27 },
       { amountReceived: 9, paidOn: '2026-11-30', method: 'card' },
     );
-    await addPayment(asha, { amount: 700, paidOn: '2026-11-20', method: 'upi', createdAt: TIE });
-    await addPayment(asha, { amount: 700, paidOn: '2026-11-20', method: 'card', createdAt: TIE });
-    await addPayment(asha, { amount: 300, paidOn: '2026-11-01', method: 'cash' });
-    await addExpense(owner.gymId, { category: 'Rent', amount: 500, paidOn: '2026-11-20', createdAt: TIE });
-    await addExpense(owner.gymId, { category: 'Power', amount: 700, paidOn: '2026-11-20', notes: 'Asha wing meter', createdAt: TIE });
-    await addExpense(owner.gymId, { category: 'Water', amount: 200, paidOn: '2026-10-31', notes: 'Monthly bill' });
-    await addExpense(owner.gymId, { category: 'Rent', amount: 1000, paidOn: '2026-12-01' });
+    await addPayment(asha, {
+      amount: 700,
+      paidOn: '2026-11-20',
+      method: 'upi',
+      createdAt: TIE,
+    });
+    await addPayment(asha, {
+      amount: 700,
+      paidOn: '2026-11-20',
+      method: 'card',
+      createdAt: TIE,
+    });
+    await addPayment(asha, {
+      amount: 300,
+      paidOn: '2026-11-01',
+      method: 'cash',
+    });
+    await addExpense(owner.gymId, {
+      category: 'Rent',
+      amount: 500,
+      paidOn: '2026-11-20',
+      createdAt: TIE,
+    });
+    await addExpense(owner.gymId, {
+      category: 'Power',
+      amount: 700,
+      paidOn: '2026-11-20',
+      notes: 'Asha wing meter',
+      createdAt: TIE,
+    });
+    await addExpense(owner.gymId, {
+      category: 'Water',
+      amount: 200,
+      paidOn: '2026-10-31',
+      notes: 'Monthly bill',
+    });
+    await addExpense(owner.gymId, {
+      category: 'Rent',
+      amount: 1000,
+      paidOn: '2026-12-01',
+    });
 
     other = await activeGymOwner(platform, 'other-owner@gym.test');
     await subscribe(other.token);
@@ -187,7 +264,12 @@ describe('GET /gym-finance/transactions', () => {
       { name: 'Monthly', price: 10 },
       { amountReceived: 9.99, paidOn: '2026-11-20', method: 'cash' },
     );
-    await addExpense(other.gymId, { category: 'Rent', amount: 888, paidOn: '2026-11-20', notes: 'Asha' });
+    await addExpense(other.gymId, {
+      category: 'Rent',
+      amount: 888,
+      paidOn: '2026-11-20',
+      notes: 'Asha',
+    });
   });
 
   afterAll(async () => {
@@ -243,18 +325,30 @@ describe('GET /gym-finance/transactions', () => {
 
   it('orders mixed rows totally for each sort, including rows that share paidOn and createdAt', async () => {
     for (const sort of ['newest', 'oldest', 'amount'] as const) {
-      const rows = (await list(owner.token, { sort }).expect(200)).body.transactions as Transaction[];
+      const rows = (await list(owner.token, { sort }).expect(200)).body
+        .transactions as Transaction[];
       expect(rows.map(key)).toEqual([...rows].sort(compare(sort)).map(key));
     }
-    const amount = (await list(owner.token, { sort: 'amount' }).expect(200)).body.transactions as Transaction[];
-    expect(amount.map((row) => row.amount)).toEqual([10, 9, 7, 7, 7, 5, 4, 3, 2]);
+    const amount = (await list(owner.token, { sort: 'amount' }).expect(200))
+      .body.transactions as Transaction[];
+    expect(amount.map((row) => row.amount)).toEqual([
+      10, 9, 7, 7, 7, 5, 4, 3, 2,
+    ]);
     const tied = amount.filter((row) => row.amount === 7);
-    expect(tied.every((row) => row.paidOn === '2026-11-20' && row.createdAt === TIE.toISOString())).toBe(true);
+    expect(
+      tied.every(
+        (row) =>
+          row.paidOn === '2026-11-20' && row.createdAt === TIE.toISOString(),
+      ),
+    ).toBe(true);
   });
 
   it('pages every matching row exactly once for each sort and page size', async () => {
     for (const sort of ['newest', 'oldest', 'amount'] as const) {
-      const full = ((await list(owner.token, { sort }).expect(200)).body.transactions as Transaction[]).map(key);
+      const full = (
+        (await list(owner.token, { sort }).expect(200)).body
+          .transactions as Transaction[]
+      ).map(key);
       for (const limit of [1, 2, 4]) {
         const paged = (await every(owner.token, { sort, limit })).map(key);
         expect(paged).toEqual(full);
@@ -265,7 +359,8 @@ describe('GET /gym-finance/transactions', () => {
 
   it('applies kind, method, q, and the inclusive day range alone and together', async () => {
     const fetch = async (query: Record<string, string>) =>
-      (await list(owner.token, query).expect(200)).body.transactions as Transaction[];
+      (await list(owner.token, query).expect(200)).body
+        .transactions as Transaction[];
 
     const expenses = await fetch({ kind: 'expense' });
     expect(expenses).toHaveLength(4);
@@ -283,7 +378,9 @@ describe('GET /gym-finance/transactions', () => {
     expect(await fetch({ method: 'upi', kind: 'expense' })).toEqual([]);
 
     const asha = await fetch({ q: '  ASHA ' });
-    expect(asha.map((row) => `${row.kind}:${row.memberName ?? row.category}`).sort()).toEqual([
+    expect(
+      asha.map((row) => `${row.kind}:${row.memberName ?? row.category}`).sort(),
+    ).toEqual([
       'expense:Power',
       'income:Asha Rao',
       'income:Asha Rao',
@@ -291,7 +388,11 @@ describe('GET /gym-finance/transactions', () => {
       'income:Asha Rao',
     ]);
     const monthly = await fetch({ q: 'monthly' });
-    expect(monthly.filter((row) => row.kind === 'expense').map((row) => row.category)).toEqual(['Water']);
+    expect(
+      monthly
+        .filter((row) => row.kind === 'expense')
+        .map((row) => row.category),
+    ).toEqual(['Water']);
     expect(monthly.filter((row) => row.kind === 'income')).toHaveLength(4);
     expect(await fetch({ q: '   ' })).toHaveLength(9);
 
@@ -299,13 +400,28 @@ describe('GET /gym-finance/transactions', () => {
     expect(day).toHaveLength(4);
     expect(day.every((row) => row.paidOn === '2026-11-20')).toBe(true);
     const edges = await fetch({ from: '2026-10-31', to: '2026-11-01' });
-    expect(edges.map((row) => row.paidOn)).toEqual(['2026-11-01', '2026-10-31']);
-
-    const combined = await fetch({ kind: 'income', method: 'card', q: 'asha', from: '2026-11-20', to: '2026-11-30' });
-    expect(combined.map((row) => [row.memberName, row.amount, row.paidOn])).toEqual([
-      ['Asha Rao', 7, '2026-11-20'],
+    expect(edges.map((row) => row.paidOn)).toEqual([
+      '2026-11-01',
+      '2026-10-31',
     ]);
-    const pagedCombined = await every(owner.token, { kind: 'income', q: 'asha', from: '2026-11-01', to: '2026-11-20', limit: 1 });
+
+    const combined = await fetch({
+      kind: 'income',
+      method: 'card',
+      q: 'asha',
+      from: '2026-11-20',
+      to: '2026-11-30',
+    });
+    expect(
+      combined.map((row) => [row.memberName, row.amount, row.paidOn]),
+    ).toEqual([['Asha Rao', 7, '2026-11-20']]);
+    const pagedCombined = await every(owner.token, {
+      kind: 'income',
+      q: 'asha',
+      from: '2026-11-01',
+      to: '2026-11-20',
+      limit: 1,
+    });
     expect(pagedCombined.map((row) => row.amount)).toEqual([7, 7, 4, 3]);
   });
 
@@ -332,19 +448,40 @@ describe('GET /gym-finance/transactions', () => {
   });
 
   it('rejects bad query values with messages the client can show', async () => {
-    for (const query of [{ kind: 'refund' }, { method: 'cheque' }, { sort: 'largest' }]) {
-      await list(owner.token, query).expect(400).expect({ statusCode: 400, message: 'Finance filter is not valid' });
+    for (const query of [
+      { kind: 'refund' },
+      { method: 'cheque' },
+      { sort: 'largest' },
+    ]) {
+      await list(owner.token, query)
+        .expect(400)
+        .expect({ statusCode: 400, message: 'Finance filter is not valid' });
     }
-    for (const query of [{ limit: 0 }, { limit: 101 }, { from: '2026-11-31', to: '2026-12-01' }, { from: '2026-11-02', to: '2026-11-01' }, { from: '2026-11-01' }]) {
-      await list(owner.token, query).expect(400).expect({ statusCode: 400, message: 'Query is not valid' });
+    for (const query of [
+      { limit: 0 },
+      { limit: 101 },
+      { from: '2026-11-31', to: '2026-12-01' },
+      { from: '2026-11-02', to: '2026-11-01' },
+      { from: '2026-11-01' },
+    ]) {
+      await list(owner.token, query)
+        .expect(400)
+        .expect({ statusCode: 400, message: 'Query is not valid' });
     }
   });
 
   it('keeps each gym to its own rows and follows the income access rules', async () => {
-    const mine = (await list(owner.token).expect(200)).body.transactions as Transaction[];
-    expect(mine.some((row) => row.amount === 9.99 || row.amount === 8.88)).toBe(false);
-    const theirs = (await list(other.token).expect(200)).body.transactions as Transaction[];
-    expect(theirs.map((row) => `${row.kind}:${row.amount}`).sort()).toEqual(['expense:8.88', 'income:9.99']);
+    const mine = (await list(owner.token).expect(200)).body
+      .transactions as Transaction[];
+    expect(mine.some((row) => row.amount === 9.99 || row.amount === 8.88)).toBe(
+      false,
+    );
+    const theirs = (await list(other.token).expect(200)).body
+      .transactions as Transaction[];
+    expect(theirs.map((row) => `${row.kind}:${row.amount}`).sort()).toEqual([
+      'expense:8.88',
+      'income:9.99',
+    ]);
 
     await request(server())
       .post('/staff')
@@ -357,17 +494,32 @@ describe('GET /gym-finance/transactions', () => {
         template: 'Staff',
       })
       .expect(201);
-    const staff = await signIn(platform.app, 'ledger-staff@gym.test', 'staff-password');
+    const staff = await signIn(
+      platform.app,
+      'ledger-staff@gym.test',
+      'staff-password',
+    );
     await list(staff).expect(403);
     await list(await adminToken(platform.app)).expect(403);
     await request(server()).get('/gym-finance/transactions').expect(401);
 
-    await request(server()).post('/auth/register').send({ email: 'idle@gym.test', password: 'owner-password' }).expect(201);
+    await request(server())
+      .post('/auth/register')
+      .send({ email: 'idle@gym.test', password: 'owner-password' })
+      .expect(201);
     const idle = await signIn(platform.app, 'idle@gym.test', 'owner-password');
-    await list(idle).expect(404).expect({ statusCode: 404, message: 'Gym was not found' });
-    const idleGym = await request(server()).post('/gyms').set(as(idle)).expect(201);
+    await list(idle)
+      .expect(404)
+      .expect({ statusCode: 404, message: 'Gym was not found' });
+    const idleGym = await request(server())
+      .post('/gyms')
+      .set(as(idle))
+      .expect(201);
     // Switches on, so the service's active-gym check is what answers.
     await enableAllGymFeatures(platform, idleGym.body.id as string);
-    await list(idle).expect(409).expect({ statusCode: 409, message: 'Gym finance requires an active gym' });
+    await list(idle).expect(409).expect({
+      statusCode: 409,
+      message: 'Gym finance requires an active gym',
+    });
   });
 });

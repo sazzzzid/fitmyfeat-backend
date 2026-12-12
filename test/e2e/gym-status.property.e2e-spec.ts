@@ -73,7 +73,10 @@ describe('gym status transitions', () => {
           await request(server)
             .post('/gyms/me/logo')
             .set(auth)
-            .attach('logo', TINY_PNG, { filename: 'logo.png', contentType: 'image/png' })
+            .attach('logo', TINY_PNG, {
+              filename: 'logo.png',
+              contentType: 'image/png',
+            })
             .expect(200);
           await request(server)
             .patch('/gyms/me/profile')
@@ -88,7 +91,10 @@ describe('gym status transitions', () => {
           const ready = await platform.prisma.gym.findUniqueOrThrow({
             where: { id: created.body.id as string },
           });
-          await request(server).post('/gyms/me/complete-setup').set(auth).expect(201);
+          await request(server)
+            .post('/gyms/me/complete-setup')
+            .set(auth)
+            .expect(201);
           const pending = await platform.prisma.gym.findUniqueOrThrow({
             where: { id: ready.id },
           });
@@ -110,7 +116,10 @@ describe('gym status transitions', () => {
             .set(auth)
             .send({ timing: `${timing}x` })
             .expect(409);
-          await request(server).post('/gyms/me/complete-setup').set(auth).expect(409);
+          await request(server)
+            .post('/gyms/me/complete-setup')
+            .set(auth)
+            .expect(409);
           await request(server).post('/gyms').set(auth).send({}).expect(409);
           await request(server)
             .post(`/gyms/${pending.id}/activate`)

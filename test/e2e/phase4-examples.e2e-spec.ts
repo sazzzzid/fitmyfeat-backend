@@ -38,7 +38,10 @@ describe('phase 4 acceptance examples', () => {
       .post('/auth/register')
       .send({ email: 'owner@gym.test', password: 'owner-password' })
       .expect(201);
-    expect(registered.body).toEqual({ email: 'owner@gym.test', role: 'Gym_Owner' });
+    expect(registered.body).toEqual({
+      email: 'owner@gym.test',
+      role: 'Gym_Owner',
+    });
     await request(server())
       .put('/users/role')
       .set(as(admin))
@@ -49,7 +52,9 @@ describe('phase 4 acceptance examples', () => {
 
   it('covers staff validation, seats, templates, audit, and sign-in', async () => {
     const owner = await activeGymOwner(platform, 'owner@gym.test');
-    const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
+    const plan = await platform.prisma.plan.findUniqueOrThrow({
+      where: { code: 'pro' },
+    });
     const end = new Date(Date.now() + 30 * 86_400_000);
     await platform.prisma.subscription.create({
       data: {
@@ -70,7 +75,13 @@ describe('phase 4 acceptance examples', () => {
     await request(server())
       .post('/staff')
       .set(as(owner.token))
-      .send({ email: 'bad', password: 'x', fullName: ' ', title: 'coach', template: 'Staff' })
+      .send({
+        email: 'bad',
+        password: 'x',
+        fullName: ' ',
+        title: 'coach',
+        template: 'Staff',
+      })
       .expect(400)
       .expect({ statusCode: 400, message: 'Staff values are not valid' });
     await request(server())
@@ -78,7 +89,10 @@ describe('phase 4 acceptance examples', () => {
       .set(as(admin))
       .send({})
       .expect(400)
-      .expect({ statusCode: 400, message: 'Role template values are not valid' });
+      .expect({
+        statusCode: 400,
+        message: 'Role template values are not valid',
+      });
     await request(server())
       .get('/audit-log')
       .set(as(owner.token))
@@ -155,7 +169,11 @@ describe('phase 4 acceptance examples', () => {
       .set(as(owner.token))
       .send({ view: false })
       .expect(200);
-    const staffToken = await signIn(platform.app, 'ria@gym.test', 'staff-password');
+    const staffToken = await signIn(
+      platform.app,
+      'ria@gym.test',
+      'staff-password',
+    );
     await request(server())
       .get('/members')
       .set(as(staffToken))
@@ -165,9 +183,15 @@ describe('phase 4 acceptance examples', () => {
     await request(server()).get('/dashboard').set(as(staffToken)).expect(403);
     await request(server()).get('/roles').set(as(staffToken)).expect(403);
 
-    const me = await request(server()).get('/auth/me').set(as(staffToken)).expect(200);
+    const me = await request(server())
+      .get('/auth/me')
+      .set(as(staffToken))
+      .expect(200);
     expect(me.body.staff).toMatchObject({ view: false, disabled: false });
-    const ownerMe = await request(server()).get('/auth/me').set(as(owner.token)).expect(200);
+    const ownerMe = await request(server())
+      .get('/auth/me')
+      .set(as(owner.token))
+      .expect(200);
     expect(ownerMe.body).not.toHaveProperty('staff');
 
     await request(server())
@@ -214,9 +238,11 @@ describe('phase 4 acceptance examples', () => {
       .query({ scope: 'gym' })
       .set(as(owner.token))
       .expect(200);
-    expect(gymAudit.body.entries.some((entry: { action: string }) => entry.action === 'staff_created')).toBe(
-      true,
-    );
+    expect(
+      gymAudit.body.entries.some(
+        (entry: { action: string }) => entry.action === 'staff_created',
+      ),
+    ).toBe(true);
     const platformAudit = await request(server())
       .get('/audit-log')
       .query({ scope: 'platform' })
@@ -255,7 +281,10 @@ describe('phase 4 acceptance examples', () => {
       })
       .expect(404)
       .expect({ statusCode: 404, message: 'Gym was not found' });
-    const created = await request(server()).post('/gyms').set(as(token)).expect(201);
+    const created = await request(server())
+      .post('/gyms')
+      .set(as(token))
+      .expect(201);
     // Switches on, so the service's active-gym check is what answers.
     await enableAllGymFeatures(platform, created.body.id as string);
     await request(server())
@@ -269,6 +298,9 @@ describe('phase 4 acceptance examples', () => {
         template: 'Staff',
       })
       .expect(409)
-      .expect({ statusCode: 409, message: 'Staff management requires an active gym' });
+      .expect({
+        statusCode: 409,
+        message: 'Staff management requires an active gym',
+      });
   });
 });

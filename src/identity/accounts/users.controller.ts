@@ -102,7 +102,12 @@ export class UsersController {
     @Param('id') id: string,
     @Body() body: UpdateUserDto,
   ) {
-    return this.usersService.update(user.id, id, body.displayName, body.contact);
+    return this.usersService.update(
+      user.id,
+      id,
+      body.displayName,
+      body.contact,
+    );
   }
 
   @Post(':id/activate')
