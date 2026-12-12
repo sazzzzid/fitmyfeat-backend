@@ -3167,3 +3167,20 @@ canAdministerRole(actor, target) is true when
 - Both are `@Public()`. `PlatformPolicyGuard` skips them before reading settings, so maintenance mode and the rate limit never apply to them.
 - `GET /` stays as a legacy alias for one release and is then removed. Deploy checks and monitors use `/health/ready`.
 - Paths live in `infrastructure/health/health-paths.ts` (`isHealthPath`). Do not add other exemptions by path string.
+
+## 108.3 Deploy gate and expand-only migrations (BE-P0-03)
+
+- The `verify` job in `.github/workflows/deploy.yml` must pass before anything is bundled or deployed. It runs Prisma validate, `arch:check`, lint with no warnings, prettier on changed files, `tsc`, unit tests, a schema-versus-migrations diff, and e2e tests.
+- `schema.prisma` must match `prisma/migrations`. A schema change without a migration fails CI.
+- Deploys back up the database (main), migrate, then switch the release symlink. Rollback (`scripts/rollback.sh`) switches code only. It never reverses a migration.
+- Every migration is **expand-only** for one release, so the previous release keeps working on the new schema:
+
+```text
+Release N    (expand)    add the new column/table/index; new columns are nullable or have a default.
+                         Write both old and new shapes if the code needs both.
+Release N+1  (migrate)   backfill in a separate migration or script; read the new shape.
+Release N+2  (contract)  drop or rename the old column only after no deployed release reads it.
+```
+
+- Never rename or drop a column, change a column type, add `NOT NULL` without a default, or tighten a `CHECK` in the same release as the code that stops using the old shape.
+- Never edit an applied migration folder (§44). An empty migration folder (no `migration.sql`) breaks `prisma migrate deploy` (P3015). Do not leave one behind.

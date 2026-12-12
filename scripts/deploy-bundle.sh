@@ -1,104 +1,89 @@
 #!/usr/bin/env bash
-# Replaces the live API with a bundle built elsewhere, migrates, and restarts.
-# The server does not install packages or compile TypeScript.
+# Installs a bundle built by GitHub Actions as a new release, migrates, and
+# switches the live symlink to it. The server does not install packages or
+# compile TypeScript.
+#
+# Layout (BE-P0-03):
+#   $APP_DIR                    symlink to the live release (the systemd unit's WorkingDirectory)
+#   $ROOT/releases/<sha>/       one unpacked bundle per deploy; the last $KEEP_RELEASES are kept
+#   $ROOT/shared/               env files, uploads/, and storage/, linked into every release
+#   $ROOT/backups/              pg_dump files taken before migrating main, kept $BACKUP_DAYS days
+#
+# Migrations must be expand-only (AI_RULES §108.3): rollback restores code,
+# never the schema, so the previous release must run on the new schema.
+#
+# Use: deploy-bundle.sh main|staging <bundle.tar.gz> [release-id]
 set -euo pipefail
 
 BRANCH="${1:-}"
 TARBALL="${2:-}"
+RELEASE_ID="${3:-$(date -u +%Y%m%d%H%M%S)}"
 
-case "$BRANCH" in
-  main)
-    DIR=/home/ssm-user/fitmyfeat-backend
-    SERVICE=fitmyfeat-api
-    ENV_FILE=.env
-    ;;
-  staging)
-    DIR=/home/ssm-user/fitmyfeat-backend-staging
-    SERVICE=fitmyfeat-stage-api
-    ENV_FILE=.env.staging
-    ;;
-  *)
-    echo "Use: deploy-bundle.sh main|staging <bundle.tar.gz>" >&2
-    exit 1
-    ;;
-esac
+# shellcheck source=scripts/release-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/release-lib.sh"
+release_config "$BRANCH"
 
 if [ ! -f "$TARBALL" ]; then
   echo "Bundle not found: $TARBALL" >&2
   exit 1
 fi
-if [ ! -d "$DIR" ]; then
-  echo "App directory not found: $DIR" >&2
-  exit 1
-fi
-if [ ! -f "$DIR/$ENV_FILE" ]; then
-  echo "Missing $DIR/$ENV_FILE" >&2
+if [[ ! "$RELEASE_ID" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "Release id must be letters, digits, dot, dash, or underscore: $RELEASE_ID" >&2
   exit 1
 fi
 
-incoming="$DIR.incoming"
-backup="$DIR.previous"
-rm -rf "$incoming"
-mkdir -p "$incoming"
-tar -xzf "$TARBALL" -C "$incoming"
-cp -a "$DIR/$ENV_FILE" "$incoming/$ENV_FILE"
-if [ -f "$DIR/.env" ] && [ "$ENV_FILE" != ".env" ]; then
-  cp -a "$DIR/.env" "$incoming/.env"
-fi
-if [ -d "$DIR/uploads" ]; then
-  rm -rf "$incoming/uploads"
-  mv "$DIR/uploads" "$incoming/uploads"
+adopt_legacy_layout
+if [ ! -f "$SHARED/$ENV_FILE" ]; then
+  echo "Missing $SHARED/$ENV_FILE" >&2
+  exit 1
 fi
 
 if [ "$BRANCH" = "main" ]; then
-  if grep -q '^COOKIE_DOMAIN=' "$incoming/$ENV_FILE"; then
-    sed -i 's|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=.fitmyfeat.com|' "$incoming/$ENV_FILE"
+  if grep -q '^COOKIE_DOMAIN=' "$SHARED/$ENV_FILE"; then
+    sed -i.bak 's|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=.fitmyfeat.com|' "$SHARED/$ENV_FILE"
+    rm -f "$SHARED/$ENV_FILE.bak"
   else
-    printf '\nCOOKIE_DOMAIN=.fitmyfeat.com\n' >> "$incoming/$ENV_FILE"
+    printf '\nCOOKIE_DOMAIN=.fitmyfeat.com\n' >> "$SHARED/$ENV_FILE"
   fi
 fi
 
-port=$(awk -F= '$1 == "PORT" { print $2; exit }' "$incoming/$ENV_FILE")
-port=${port:-3000}
+release="$RELEASES/$RELEASE_ID"
+incoming="$release.incoming"
+if [ -e "$release" ]; then
+  echo "Release $RELEASE_ID already exists. Use rollback.sh to switch to it." >&2
+  exit 1
+fi
+rm -rf "$incoming"
+mkdir -p "$incoming"
+tar -xzf "$TARBALL" -C "$incoming"
+link_shared "$incoming"
 
-(
-  cd "$incoming"
-  node --env-file="$ENV_FILE" node_modules/prisma/build/index.js migrate deploy
-)
+if [ "$BRANCH" = "main" ]; then
+  backup_database "$RELEASE_ID"
+fi
 
-rm -rf "$backup"
-mv "$DIR" "$backup"
-mv "$incoming" "$DIR"
-
-healthy() {
-  tries=0
-  while [ "$tries" -lt 45 ]; do
-    if curl -fsS -o /dev/null "http://127.0.0.1:${port}/"; then
-      return 0
-    fi
-    tries=$((tries + 1))
-    sleep 2
-  done
-  return 1
-}
-
-restore() {
-  if [ -d "$DIR/uploads" ] && [ -d "$backup" ]; then
-    rm -rf "$backup/uploads"
-    mv "$DIR/uploads" "$backup/uploads"
-  fi
-  if [ -d "$backup" ]; then
-    rm -rf "$DIR"
-    mv "$backup" "$DIR"
-    sudo systemctl restart "$SERVICE" || true
-  fi
-}
-
-if ! sudo systemctl restart "$SERVICE" || ! healthy; then
-  echo "API did not come back on port ${port}. Restoring the previous release." >&2
-  restore
+echo "Migrating with release $RELEASE_ID"
+if ! (cd "$incoming" && node --env-file="$ENV_FILE" node_modules/prisma/build/index.js migrate deploy); then
+  echo "Migration failed. The live release was not changed and the service was not restarted." >&2
+  rm -rf "$incoming"
   exit 1
 fi
 
-rm -rf "$backup"
-echo "Deployed $BRANCH to $SERVICE"
+mv "$incoming" "$release"
+previous="$(live_release)"
+switch_live "$release"
+echo "Switched $APP_DIR to $RELEASE_ID (previous: ${previous:-none})"
+
+if ! restart_service || ! wait_healthy; then
+  echo "Release $RELEASE_ID did not become healthy on port $(service_port)." >&2
+  if [ -n "$previous" ] && [ -d "$previous" ]; then
+    echo "Restoring $(basename "$previous")." >&2
+    switch_live "$previous"
+    restart_service || true
+    wait_healthy || echo "The previous release is not healthy either." >&2
+  fi
+  exit 1
+fi
+
+prune_releases
+echo "Deployed $BRANCH release $RELEASE_ID to $SERVICE"
