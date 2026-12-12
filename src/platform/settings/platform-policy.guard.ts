@@ -8,6 +8,7 @@ import {
 import type { Request } from 'express';
 import { ROLE_NAMES } from '../access-control/role-names.js';
 import type { AuthenticatedUser } from '../../shared/http/authenticated-user.interface.js';
+import { isHealthPath } from '../../infrastructure/health/health-paths.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
 import { RATE_LIMITED, isRateLimited } from './platform-settings-rules.js';
@@ -24,18 +25,23 @@ export class PlatformPolicyGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
     const path = (request.path ?? request.url ?? '').split('?')[0] ?? '';
+    // Health routes skip maintenance and rate limiting, and read no settings,
+    // so /health/live never touches the database.
+    if (isHealthPath(path)) {
+      return true;
+    }
     const current = (await this.settings.read()) ?? {
       maintenance: false,
       maintenanceMessage: 'Platform is under maintenance',
       rateLimitPerMinute: 0,
     };
-    if (current.rateLimitPerMinute > 0 && path !== '/health') {
+    if (current.rateLimitPerMinute > 0) {
       const count = this.hit(request.ip ?? 'unknown');
       if (isRateLimited(count, current.rateLimitPerMinute)) {
         throw new HttpException(RATE_LIMITED, 429);
       }
     }
-    if (!current.maintenance || path === '/health' || path === '/auth/sign-in') {
+    if (!current.maintenance || path === '/auth/sign-in') {
       return true;
     }
     const user = request.user;

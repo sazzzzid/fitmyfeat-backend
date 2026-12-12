@@ -2238,7 +2238,7 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 
 ## 76.3 Access
 
-`GET /platform-settings` and `PATCH /platform-settings` require `manage_roles`. While maintenance is on, only `GET /health`, `POST /auth/sign-in`, and an authenticated `Super_Admin` proceed. Closed registration rejects `POST /auth/register`. A token with a session id expires when that session is older than `sessionMinutes`. If the settings table is missing, those checks stay open.
+`GET /platform-settings` and `PATCH /platform-settings` require `manage_roles`. While maintenance is on, only `GET /health/live`, `GET /health/ready`, the legacy `GET /` alias, `POST /auth/sign-in`, and an authenticated `Super_Admin` proceed (§108.2). Closed registration rejects `POST /auth/register`. A token with a session id expires when that session is older than `sessionMinutes`. If the settings table is missing, those checks stay open.
 
 ---
 
@@ -3159,3 +3159,11 @@ canAdministerRole(actor, target) is true when
 - Demote, deactivate, and lock keep at least one `Super_Admin` that is neither disabled nor locked (409 `At least one active Super_Admin is required`). The check locks the `Super_Admin` role row, so concurrent changes cannot leave zero.
 - Rank decides, not the role name, so custom roles follow the same rule. Do not add name checks for platform roles.
 - The functions are `canAdministerRole` (`platform/access-control/role-access.ts`), `assertRoleAuthority` and `assertSuperAdminRemains` (`platform/access-control/role-authority.ts`). Other domains import them through `platform/access-control/public.ts`.
+
+## 108.2 Health and readiness (BE-P1-01)
+
+- `GET /health/live` returns 200 `{ "status": "ok" }` and never touches the database.
+- `GET /health/ready` returns 200 `{ "status": "ok" }` when the database answers `SELECT 1` within 2 seconds, else 503 `Database is not reachable`.
+- Both are `@Public()`. `PlatformPolicyGuard` skips them before reading settings, so maintenance mode and the rate limit never apply to them.
+- `GET /` stays as a legacy alias for one release and is then removed. Deploy checks and monitors use `/health/ready`.
+- Paths live in `infrastructure/health/health-paths.ts` (`isHealthPath`). Do not add other exemptions by path string.
