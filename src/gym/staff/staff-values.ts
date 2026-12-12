@@ -4,7 +4,10 @@ import {
   type RoleTemplateName,
 } from '../access-control/role-templates/role-templates.js';
 import { classifyEmail } from '../../shared/http/validation/email-address.js';
-import { isAcceptedRegistrationPassword } from '../../shared/http/validation/password.js';
+import {
+  isAcceptedRegistrationPassword,
+  passwordPolicyError,
+} from '../../shared/http/validation/password.js';
 
 export const STAFF_VALUES_INVALID = 'Staff values are not valid';
 export const TEMPLATE_VALUES_INVALID = 'Role template values are not valid';
@@ -51,6 +54,11 @@ export function parseCreateStaff(body: object): StaffCreateInput {
     !isTemplateName(record.template)
   ) {
     throw new BadRequestException(STAFF_VALUES_INVALID);
+  }
+  // BE-P0-02: the password policy applies once the other values are valid.
+  const weak = passwordPolicyError(record.password, email.email);
+  if (weak) {
+    throw new BadRequestException(weak);
   }
   return {
     email: email.email,
@@ -105,13 +113,20 @@ export function parseUpdateStaff(body: object): StaffUpdateInput {
     if (!isAcceptedRegistrationPassword(record.password)) {
       throw new BadRequestException(STAFF_VALUES_INVALID);
     }
+    const weak = passwordPolicyError(record.password);
+    if (weak) {
+      throw new BadRequestException(weak);
+    }
     values.password = record.password;
   }
   const hasFlag =
     values.view !== undefined ||
     values.create !== undefined ||
     values.manage !== undefined;
-  if (Object.keys(values).length === 0 || (values.template !== undefined && hasFlag)) {
+  if (
+    Object.keys(values).length === 0 ||
+    (values.template !== undefined && hasFlag)
+  ) {
     throw new BadRequestException(STAFF_VALUES_INVALID);
   }
   return values;

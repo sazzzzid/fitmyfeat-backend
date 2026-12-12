@@ -29,7 +29,9 @@ describe('staff route access', () => {
 
   it('Feature: staff-permissions, Property 3: Staff flags stay inside one Gym', async () => {
     const server = platform.app.getHttpServer();
-    const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
+    const plan = await platform.prisma.plan.findUniqueOrThrow({
+      where: { code: 'pro' },
+    });
     let counter = 0;
 
     await fc.assert(
@@ -39,13 +41,25 @@ describe('staff route access', () => {
         fc.boolean(),
         async (view, create, manage) => {
           counter += 1;
-          const owner = await activeGymOwner(platform, `access-a-${counter}@gym.test`);
-          const other = await activeGymOwner(platform, `access-b-${counter}@gym.test`);
+          const owner = await activeGymOwner(
+            platform,
+            `access-a-${counter}@gym.test`,
+          );
+          const other = await activeGymOwner(
+            platform,
+            `access-b-${counter}@gym.test`,
+          );
           await allow(platform, plan.id, owner.gymId);
           await allow(platform, plan.id, other.gymId);
           const auth = { Authorization: `Bearer ${owner.token}` };
-          const member = await postMember(server, owner.token, { fullName: 'Asha Rao', contact: `c-${counter}` }).expect(201);
-          const foreign = await postMember(server, other.token, { fullName: 'Other Person', contact: `o-${counter}` }).expect(201);
+          const member = await postMember(server, owner.token, {
+            fullName: 'Asha Rao',
+            contact: `c-${counter}`,
+          }).expect(201);
+          const foreign = await postMember(server, other.token, {
+            fullName: 'Other Person',
+            contact: `o-${counter}`,
+          }).expect(201);
           const created = await request(server)
             .post('/staff')
             .set(auth)
@@ -62,20 +76,29 @@ describe('staff route access', () => {
             .set(auth)
             .send({ view, create, manage })
             .expect(200);
-          const token = await signIn(platform.app, `worker-${counter}@gym.test`, 'staff-password');
+          const token = await signIn(
+            platform.app,
+            `worker-${counter}@gym.test`,
+            'staff-password',
+          );
           const staffAuth = { Authorization: `Bearer ${token}` };
 
           const listed = await request(server).get('/members').set(staffAuth);
           if (view) {
             expect(listed.status).toBe(200);
-            const ids = (listed.body.members as Array<{ id: string }>).map((row) => row.id);
+            const ids = (listed.body.members as Array<{ id: string }>).map(
+              (row) => row.id,
+            );
             expect(ids).toContain(member.body.id);
             expect(ids).not.toContain(foreign.body.id);
           } else {
             expect(listed.status).toBe(403);
           }
 
-          const added = await postMember(server, token, { fullName: 'New Person', contact: `n-${counter}` });
+          const added = await postMember(server, token, {
+            fullName: 'New Person',
+            contact: `n-${counter}`,
+          });
           expect(added.status).toBe(create ? 201 : 403);
 
           const edited = await request(server)
@@ -94,12 +117,18 @@ describe('staff route access', () => {
           expect(foreignRow.fullName).toBe('Other Person');
 
           await request(server).get('/members').set(auth).expect(200);
-          await request(server).post(`/staff/${created.body.id}/disable`).set(auth).expect(200);
+          await request(server)
+            .post(`/staff/${created.body.id}/disable`)
+            .set(auth)
+            .expect(200);
           await request(server)
             .get('/members')
             .set(staffAuth)
-            .expect(403)
-            .expect({ statusCode: 403, message: 'Staff account is disabled' });
+            .expect(401)
+            .expect({
+              statusCode: 401,
+              message: 'Authenticated_Session is required',
+            });
         },
       ),
       { numRuns: 20 },

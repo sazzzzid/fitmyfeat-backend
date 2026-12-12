@@ -115,6 +115,17 @@ export function configureTestEnv(): void {
   process.env.JWT_SECRET ??= 'test-jwt-secret-value';
   process.env.SUPER_ADMIN_EMAIL ??= 'admin@gym.test';
   process.env.SUPER_ADMIN_PASSWORD ??= 'admin-password';
+  // Every e2e request comes from one IP, so suites that create many accounts
+  // would hit the production auth limits. Throttle suites set their own.
+  for (const name of [
+    'AUTH_SIGN_IN_PER_IP',
+    'AUTH_SIGN_IN_FAILURES_PER_EMAIL',
+    'AUTH_FORGOT_PASSWORD_PER_IP',
+    'AUTH_REGISTER_PER_IP',
+    'AUTH_RESET_PASSWORD_PER_IP',
+  ]) {
+    process.env[name] ??= '1000000';
+  }
 }
 
 export async function applyMigrations(): Promise<void> {
@@ -152,7 +163,7 @@ export async function createGymPlatform(): Promise<GymPlatform> {
 export async function resetPlatform(platform: GymPlatform): Promise<void> {
   assertTestDatabase(process.env.DATABASE_URL);
   await platform.prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "marketplace_stock_movements", "marketplace_branch_stocks", "marketplace_product_documents", "marketplace_product_document_requests", "marketplace_product_reports", "marketplace_product_images", "marketplace_content_policies", "marketplace_reconciliations", "marketplace_payment_proofs", "marketplace_seller_profiles", "marketplace_addon_subscriptions", "marketplace_addon_catalog", "marketplace_reservations", "marketplace_products", "marketplace_changes", "marketplace_gyms", "marketplace_categories", "marketplace_settings", "messages", "gym_automations", "audit_logs", "staff_members", "platform_charges", "expenses", "membership_payments", "memberships", "membership_products", "members", "settlements", "subscriptions", "plan_modules", "organization_module_exceptions", "platform_modules", "member_issue_notes", "member_issues", "member_feedback", "trainer_messages", "gym_notices", "reward_grants", "rewards", "challenge_entries", "challenges", "campaigns", "loyalty_accounts", "member_birthdays", "referrals", "coupon_redemptions", "coupons", "promotions", "marketing_settings", "website_gallery", "website_testimonials", "gym_website_content", "gym_websites", "website_templates", "platform_websites", "plans", "gym_feature_permissions", "gyms", "owner_profiles", "user_logins", "user_sessions", "user_accounts", "message_templates", "role_templates", "role_permissions", "permission_group_items", "permission_groups", "permissions", "roles", "platform_settings", "platform_restores", "platform_backups", "platform_client_logs", "platform_job_runs", "platform_deployments", "platform_incidents", "support_ticket_notes", "support_tickets", "support_onboarding", "platform_announcements", "platform_notices", "release_notes", "knowledge_articles", "customer_feedback", "platform_data_access", "lead_events", "lead_trials", "lead_follow_ups", "leads", "member_trainers", "staff_attendance", "staff_leave", "staff_shifts", "attendance_visits", "membership_extensions", "membership_cancellations", "member_activities", "member_notes", "member_documents", "gym_holidays", "gym_branches", "gym_configurations" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "marketplace_stock_movements", "marketplace_branch_stocks", "marketplace_product_documents", "marketplace_product_document_requests", "marketplace_product_reports", "marketplace_product_images", "marketplace_content_policies", "marketplace_reconciliations", "marketplace_payment_proofs", "marketplace_seller_profiles", "marketplace_addon_subscriptions", "marketplace_addon_catalog", "marketplace_reservations", "marketplace_products", "marketplace_changes", "marketplace_gyms", "marketplace_categories", "marketplace_settings", "messages", "gym_automations", "audit_logs", "staff_members", "platform_charges", "expenses", "membership_payments", "memberships", "membership_products", "members", "settlements", "subscriptions", "plan_modules", "organization_module_exceptions", "platform_modules", "member_issue_notes", "member_issues", "member_feedback", "trainer_messages", "gym_notices", "reward_grants", "rewards", "challenge_entries", "challenges", "campaigns", "loyalty_accounts", "member_birthdays", "referrals", "coupon_redemptions", "coupons", "promotions", "marketing_settings", "website_gallery", "website_testimonials", "gym_website_content", "gym_websites", "website_templates", "platform_websites", "plans", "gym_feature_permissions", "gyms", "owner_profiles", "user_logins", "user_sessions", "user_accounts", "message_templates", "role_templates", "role_permissions", "permission_group_items", "permission_groups", "permissions", "roles", "platform_settings", "platform_restores", "platform_backups", "platform_client_logs", "platform_job_runs", "platform_deployments", "platform_incidents", "support_ticket_notes", "support_tickets", "support_onboarding", "platform_announcements", "platform_notices", "release_notes", "knowledge_articles", "customer_feedback", "platform_data_access", "lead_events", "lead_trials", "lead_follow_ups", "leads", "member_trainers", "staff_attendance", "staff_leave", "staff_shifts", "attendance_visits", "membership_extensions", "membership_cancellations", "member_activities", "member_notes", "member_documents", "gym_holidays", "gym_branches", "gym_configurations", "rate_limit_buckets" RESTART IDENTITY CASCADE',
   );
   await platform.seed.seed();
   await platform.planSeed.seed();

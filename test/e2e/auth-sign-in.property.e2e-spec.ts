@@ -43,7 +43,7 @@ describe('sign-in properties', () => {
         async (status, extra) => {
           sequence += 1;
           const email = `signer${sequence}@gym.test`;
-          const password = `pw-${extra}-${sequence}`;
+          const password = `pass-phrase-${extra}-${sequence}`;
           await request(server)
             .post('/auth/register')
             .send({ email, password })
@@ -106,7 +106,16 @@ describe('sign-in properties', () => {
           const afterFailures = await platform.prisma.userAccount.findMany({
             orderBy: { email: 'asc' },
           });
-          expect(afterFailures).toEqual(beforeFailures);
+          const withoutCounter = (rows: typeof beforeFailures) =>
+            rows.map(({ failedSignInCount: _count, ...rest }) => rest);
+          expect(withoutCounter(afterFailures)).toEqual(
+            withoutCounter(beforeFailures),
+          );
+          const counter = (rows: typeof beforeFailures) =>
+            rows.find((row) => row.id === user.id)?.failedSignInCount;
+          expect(counter(afterFailures)).toBe(
+            (counter(beforeFailures) ?? 0) + 1,
+          );
         },
       ),
       { numRuns: 100 },
@@ -121,8 +130,12 @@ describe('sign-in properties', () => {
     const owner = await platform.prisma.userAccount.findUniqueOrThrow({
       where: { emailKey: ownerEmail },
     });
+    const session = await platform.prisma.userSession.create({
+      data: { userId: owner.id },
+    });
     const forged = platform.app.get(JwtService).sign({
       sub: owner.id,
+      sid: session.id,
       permission: 'view_dashboard',
     });
     await request(server)

@@ -17,6 +17,7 @@ import {
   accessCookieOptions,
   readAccessTokens,
 } from './access-cookie.js';
+import { AuthThrottle } from './auth-throttle.guard.js';
 import { AuthService } from './auth.service.js';
 import {
   ForgotPasswordDto,
@@ -30,6 +31,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @AuthThrottle('register')
   @Post('register')
   @HttpCode(201)
   register(@Body() dto: RegisterDto) {
@@ -37,6 +39,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthThrottle('sign_in')
   @Post('sign-in')
   @HttpCode(200)
   async signIn(
@@ -52,6 +55,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthThrottle('forgot_password')
   @Post('forgot-password')
   @HttpCode(200)
   forgotPassword(@Body() dto: ForgotPasswordDto) {
@@ -59,6 +63,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthThrottle('reset_password')
   @Post('reset-password')
   @HttpCode(200)
   resetPassword(@Body() dto: ResetPasswordDto) {
