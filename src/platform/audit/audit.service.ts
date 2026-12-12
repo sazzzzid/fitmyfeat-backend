@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { readApiAccess } from '../../infrastructure/telemetry/platform-telemetry.js';
+import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import { ROLE_FACTS_SELECT, assertRoleAuthority } from '../access-control/role-authority.js';
 import {
   SESSION_NOT_FOUND,
   isRepeatedFailure,
@@ -138,21 +140,43 @@ export class AuditService {
 
   async revokeSession(actorId: string, sessionId: string) {
     const id = parseResourceId(sessionId);
-    const updated = await this.prisma.userSession.updateMany({
+    const session = await this.prisma.userSession.findFirst({
       where: { id, revokedAt: null },
-      data: { revokedAt: new Date() },
+      select: { userId: true, user: { select: { role: { select: ROLE_FACTS_SELECT } } } },
     });
-    if (updated.count !== 1) {
+    if (!session) {
       throw new NotFoundException(SESSION_NOT_FOUND);
     }
-    await this.prisma.auditLog.create({
-      data: {
-        actorUserId: actorId,
-        action: 'session_revoked',
-        targetType: 'session',
-        targetId: id,
-        detail: {},
-      },
+    if (session.userId !== actorId) {
+      await assertRoleAuthority(this.prisma, {
+        actorId,
+        targetUserId: session.userId,
+        roles: [session.user.role],
+        action: 'revoke_session',
+      });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.userSession.updateMany({
+        where: { id, userId: session.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (updated.count !== 1) {
+        throw new NotFoundException(SESSION_NOT_FOUND);
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'session_revoked',
+          targetType: 'session',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    logSecurityEvent('session_revoked', {
+      actorUserId: actorId,
+      targetUserId: session.userId,
+      sessionId: id,
     });
     return { revoked: true };
   }

@@ -3136,3 +3136,26 @@ There is no member-facing marketplace API. Legal and compliance launch gates are
 
 
 
+
+---
+
+# 108. Production hardening
+
+The user supplied the production hardening requirements on 2026-12-12 (`BE-P0-01` to `BE-P2-09`). Sections 1 to 107 still apply. Each subsection below records one requirement after it is built.
+
+## 108.1 Role rank on account administration (BE-P0-01)
+
+```text
+canAdministerRole(actor, target) is true when
+  actor is Super_Admin
+  OR ( target is not Super_Admin
+       AND (target is not privileged OR actor is privileged)
+       AND actor.rank > target.rank )
+```
+
+- `PUT /users/role` requires the caller to administer both the target account's current role and the new role. A caller cannot change their own role (403 `You cannot change your own role`).
+- Every `manage_users` action on another account requires the caller to administer that account's current role: activate, deactivate, lock, unlock, reset access, verify, unverify, profile edit, session list and revoke, `POST /audit/sessions/:id/revoke`, and organization linking.
+- A refusal is 403 `Role is above your rank`. It writes a security log event and no audit row.
+- Demote, deactivate, and lock keep at least one `Super_Admin` that is neither disabled nor locked (409 `At least one active Super_Admin is required`). The check locks the `Super_Admin` role row, so concurrent changes cannot leave zero.
+- Rank decides, not the role name, so custom roles follow the same rule. Do not add name checks for platform roles.
+- The functions are `canAdministerRole` (`platform/access-control/role-access.ts`), `assertRoleAuthority` and `assertSuperAdminRemains` (`platform/access-control/role-authority.ts`). Other domains import them through `platform/access-control/public.ts`.
