@@ -133,12 +133,11 @@ describe('removed classes, workout and diet, inventory, and member app routes', 
         [method](path)
         .set({ Authorization: `Bearer ${owner.token}` })
         .send({});
-      const route = path.split('?')[0];
       expect({ method, path, status: response.status, body: response.body }).toEqual({
         method,
         path,
         status: 404,
-        body: { statusCode: 404, message: `Cannot ${method.toUpperCase()} ${route}` },
+        body: { statusCode: 404, message: `Cannot ${method.toUpperCase()} ${path}` },
       });
     }
   }, 120_000);

@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import request from 'supertest';
-import { PERMISSIONS, type Permission } from '../../src/platform/access-control/permissions.js';
+import {
+  PERMISSIONS,
+  isGymFeaturePermission,
+  type Permission,
+} from '../../src/platform/access-control/permissions.js';
 import {
   adminToken,
   applyMigrations,
@@ -65,7 +69,10 @@ describe('permission enforcement', () => {
 
     await fc.assert(
       fc.asyncProperty(
-        fc.constantFrom(...PERMISSIONS),
+        // Once this owner has a gym (POST /gyms runs when create_gym is
+        // enabled), gym-feature names follow the gym's switch, not the role
+        // row. gym-feature-permissions.e2e-spec.ts covers those.
+        fc.constantFrom(...PERMISSIONS.filter((name) => !isGymFeaturePermission(name))),
         fc.constantFrom('enabled' as const, 'disabled' as const),
         async (permission, state) => {
           await request(server)

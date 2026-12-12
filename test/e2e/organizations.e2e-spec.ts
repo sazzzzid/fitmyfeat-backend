@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import {
+  enableAllGymFeatures,
   adminToken,
   applyMigrations,
   createGymPlatform,
@@ -156,6 +157,8 @@ describe('organization management', () => {
         statusCode: 409,
         message: 'Organization status does not allow this change',
       });
+    // Switches on, so the service's active-gym check is what answers.
+    await enableAllGymFeatures(platform, id);
     await request(server())
       .post(`/organizations/${id}/suspend`)
       .set(as(admin))

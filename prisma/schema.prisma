@@ -514,7 +514,7 @@ model GymFeaturePermission {
   createdBy  String?     @map("created_by") @db.Uuid
   updatedBy  String?     @map("updated_by") @db.Uuid
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedAt  DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Restrict)
   creator    UserAccount? @relation("GymFeatureCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   updater    UserAccount? @relation("GymFeatureUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
@@ -826,6 +826,7 @@ model AttendanceVisit {
 
   @@index([gymId, checkedInAt])
   @@index([memberId, checkedInAt])
+  @@unique([memberId], map: "attendance_visits_one_open", where: raw("\"checked_out_at\" IS NULL"))
   @@map("attendance_visits")
 }
 
@@ -899,6 +900,7 @@ model MembershipCancellation {
   membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
 
   @@index([gymId, status])
+  @@unique([memberId], map: "membership_cancellations_one_open", where: { status: "requested" })
   @@map("membership_cancellations")
 }
 
@@ -1327,7 +1329,7 @@ model MemberIssue {
   resolution String?           @db.Text
   resolvedAt DateTime?         @map("resolved_at") @db.Timestamptz(3)
   createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   gym        Gym               @relation(fields: [gymId], references: [id], onDelete: Restrict)
   member     Member            @relation(fields: [memberId], references: [id], onDelete: Restrict)
   notes      MemberIssueNote[]
@@ -1525,6 +1527,7 @@ model Message {
   template      MessageTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
 
   @@index([gymId, createdAt])
+  @@unique([gymId, memberId, trigger, sentOn], map: "messages_one_automation_per_day", where: raw("\"trigger\" <> 'manual'"))
   @@map("messages")
 }
 

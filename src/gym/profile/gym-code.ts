@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -16,9 +15,17 @@ export async function allocateGymCode(tx: Prisma.TransactionClient): Promise<str
   throw new ConflictException(GYM_CODE_UNAVAILABLE);
 }
 
-/** Test helper for rows inserted outside gym create. */
-export function randomGymCode(): string {
-  return randomInt(0, 10000).toString().padStart(4, '0');
+let nextTestGymCode = 9999;
+
+/**
+ * Test helper for rows inserted outside gym create. Counts down from 9999,
+ * so it never repeats within a run and does not meet allocateGymCode, which
+ * counts up from 0001. A random code collided in property tests.
+ */
+export function testGymCode(): string {
+  const code = nextTestGymCode;
+  nextTestGymCode = nextTestGymCode <= 1 ? 9999 : nextTestGymCode - 1;
+  return code.toString().padStart(4, '0');
 }
 
 export function isGymCodeCollision(error: unknown): boolean {

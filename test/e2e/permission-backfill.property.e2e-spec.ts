@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import request from 'supertest';
 import { PERMISSIONS } from '../../src/platform/access-control/permissions.js';
+import { PLATFORM_ROLE_SEEDS } from '../../src/platform/access-control/role-access.js';
 import {
   adminToken,
   applyMigrations,
@@ -27,7 +28,18 @@ const PHASE_2 = [
   'manage_gym_subscription',
 ] as const;
 
+// The seeded platform roles (AI_RULES §75) receive their seed permissions on
+// backfill. Custom roles receive every new permission disabled.
+const SEEDED_PLATFORM_ROLES = Object.fromEntries(
+  PLATFORM_ROLE_SEEDS.map((seed) => [
+    seed.name,
+    Object.fromEntries(
+      PHASE_2.map((permission) => [permission, (seed.permissions as readonly string[]).includes(permission)]),
+    ) as Record<(typeof PHASE_2)[number], boolean>,
+  ]),
+);
 const DEFAULTS: Record<string, Record<(typeof PHASE_2)[number], boolean>> = {
+  ...SEEDED_PLATFORM_ROLES,
   Super_Admin: {
     view_plans: false,
     manage_plans: true,

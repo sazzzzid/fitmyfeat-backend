@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, it, vi } from 'vitest';
 import { DATABASE_UNAVAILABLE } from '../../src/infrastructure/health/health-paths.js';
 import {
   activeGymOwner,

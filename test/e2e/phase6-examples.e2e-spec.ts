@@ -17,7 +17,11 @@ describe('phase 6 acceptance examples', () => {
 
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const range = { from: '2026-11-01', to: '2026-11-30' };
+  // Rows are stored at the current time, so the range must include today.
+  // A fixed month only passed while the calendar was in that month.
+  const day = (offsetDays: number) =>
+    new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  const range = { from: day(-30), to: day(1) };
 
   beforeAll(async () => {
     await applyMigrations();

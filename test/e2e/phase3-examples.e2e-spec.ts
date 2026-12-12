@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import {
+  enableAllGymFeatures,
   activeGymOwner,
   adminToken,
   applyMigrations,
@@ -68,7 +69,9 @@ describe('phase 3 acceptance examples', () => {
       .set(as(token))
       .expect(404)
       .expect({ statusCode: 404, message: 'Gym was not found' });
-    await request(server()).post('/gyms').set(as(token)).expect(201);
+    const pendingGym = await request(server()).post('/gyms').set(as(token)).expect(201);
+    // Switches on, so the service's active-gym check is what answers.
+    await enableAllGymFeatures(platform, pendingGym.body.id as string);
     await request(server())
       .post('/members')
       .set(as(token))

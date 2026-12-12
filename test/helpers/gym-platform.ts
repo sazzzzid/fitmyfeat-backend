@@ -166,6 +166,15 @@ export async function adminToken(app: INestApplication<App>): Promise<string> {
   );
 }
 
+export interface ActiveGymOptions {
+  /**
+   * A new gym starts with every gym feature switch off (revamp-permission-arch).
+   * `all` turns them on, which most feature suites assume. `none` leaves them
+   * off for suites that test the switches themselves.
+   */
+  features?: 'all' | 'none';
+}
+
 /**
  * Registers a Gym_Owner and takes their Gym through the Phase 1 flow to
  * `active`: create, save all five Setup_Fields, complete setup, activate.
@@ -174,6 +183,7 @@ export async function activeGymOwner(
   platform: GymPlatform,
   email: string,
   password = 'owner-password',
+  options: ActiveGymOptions = {},
 ): Promise<{ token: string; gymId: string }> {
   const server = platform.app.getHttpServer();
   await request(server)
@@ -214,7 +224,18 @@ export async function activeGymOwner(
     .post(`/gyms/${gymId}/activate`)
     .set('Authorization', `Bearer ${admin}`)
     .expect(201);
+  if ((options.features ?? 'all') === 'all') {
+    await enableAllGymFeatures(platform, gymId);
+  }
   return { token, gymId };
+}
+
+/** Turns on every gym feature switch for one gym, as a Super_Admin would. */
+export async function enableAllGymFeatures(platform: GymPlatform, gymId: string): Promise<void> {
+  await platform.prisma.gymFeaturePermission.updateMany({
+    where: { gymId },
+    data: { enabled: true },
+  });
 }
 
 /**

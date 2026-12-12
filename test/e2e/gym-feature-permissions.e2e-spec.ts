@@ -31,8 +31,8 @@ describe('gym feature permissions', () => {
 
   it('keeps each gym separate and records only a real change', async () => {
     const admin = await adminToken(platform.app);
-    const gymA = await activeGymOwner(platform, 'gym-a@gym.test');
-    const gymB = await activeGymOwner(platform, 'gym-b@gym.test');
+    const gymA = await activeGymOwner(platform, 'gym-a@gym.test', undefined, { features: 'none' });
+    const gymB = await activeGymOwner(platform, 'gym-b@gym.test', undefined, { features: 'none' });
 
     const listed = await request(server())
       .get(`/admin/gyms/${gymA.gymId}/permissions`)
@@ -144,7 +144,7 @@ describe('gym feature permissions', () => {
 
   it('blocks staff by the gym feature and by the staff flag, without changing the flag', async () => {
     const admin = await adminToken(platform.app);
-    const owner = await activeGymOwner(platform, 'staff-gym@gym.test');
+    const owner = await activeGymOwner(platform, 'staff-gym@gym.test', undefined, { features: 'none' });
     const plan = await platform.prisma.plan.findUniqueOrThrow({ where: { code: 'pro' } });
     await platform.prisma.subscription.create({
       data: {
@@ -246,7 +246,7 @@ describe('gym feature permissions', () => {
     const second = await request(serverHttp).post('/gyms').set(as(token)).expect(409);
     expect(second.body.message).toBe('Gym already exists');
 
-    const owner = await activeGymOwner(platform, 'locked-owner@gym.test');
+    const owner = await activeGymOwner(platform, 'locked-owner@gym.test', undefined, { features: 'none' });
     const locked = await request(serverHttp)
       .patch('/gyms/me/profile')
       .set(as(owner.token))
