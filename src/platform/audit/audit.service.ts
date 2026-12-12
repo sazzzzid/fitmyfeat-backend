@@ -1,8 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { readApiAccess } from '../../infrastructure/telemetry/platform-telemetry.js';
+import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { ORGANIZATION_NOT_FOUND } from '../organizations/organization-rules.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import {
+  ROLE_FACTS_SELECT,
+  assertRoleAuthority,
+} from '../access-control/role-authority.js';
 import {
   SESSION_NOT_FOUND,
   isRepeatedFailure,
@@ -77,7 +82,11 @@ export class AuditService {
       take: RECENT,
     });
     return {
-      logins: rows.map((row) => ({ id: row.id, result: row.result, createdAt: row.createdAt })),
+      logins: rows.map((row) => ({
+        id: row.id,
+        result: row.result,
+        createdAt: row.createdAt,
+      })),
     };
   }
 
@@ -88,7 +97,9 @@ export class AuditService {
       where: { result: 'invalid_credentials', createdAt: { gte: since } },
       _count: { _all: true },
     });
-    const repeated = grouped.filter((row) => isRepeatedFailure(row._count._all));
+    const repeated = grouped.filter((row) =>
+      isRepeatedFailure(row._count._all),
+    );
     const users = await this.prisma.userAccount.findMany({
       where: { id: { in: repeated.map((row) => row.userId) } },
       select: { id: true, email: true },
@@ -112,7 +123,10 @@ export class AuditService {
           windowMinutes: 60,
         })),
         ...recent.map((row) => ({
-          kind: row.result === 'locked' ? ('locked_sign_in' as const) : ('disabled_sign_in' as const),
+          kind:
+            row.result === 'locked'
+              ? ('locked_sign_in' as const)
+              : ('disabled_sign_in' as const),
           email: row.user.email,
           createdAt: row.createdAt,
         })),
@@ -138,21 +152,46 @@ export class AuditService {
 
   async revokeSession(actorId: string, sessionId: string) {
     const id = parseResourceId(sessionId);
-    const updated = await this.prisma.userSession.updateMany({
+    const session = await this.prisma.userSession.findFirst({
       where: { id, revokedAt: null },
-      data: { revokedAt: new Date() },
+      select: {
+        userId: true,
+        user: { select: { role: { select: ROLE_FACTS_SELECT } } },
+      },
     });
-    if (updated.count !== 1) {
+    if (!session) {
       throw new NotFoundException(SESSION_NOT_FOUND);
     }
-    await this.prisma.auditLog.create({
-      data: {
-        actorUserId: actorId,
-        action: 'session_revoked',
-        targetType: 'session',
-        targetId: id,
-        detail: {},
-      },
+    if (session.userId !== actorId) {
+      await assertRoleAuthority(this.prisma, {
+        actorId,
+        targetUserId: session.userId,
+        roles: [session.user.role],
+        action: 'revoke_session',
+      });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.userSession.updateMany({
+        where: { id, userId: session.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (updated.count !== 1) {
+        throw new NotFoundException(SESSION_NOT_FOUND);
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'session_revoked',
+          targetType: 'session',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    logSecurityEvent('session_revoked', {
+      actorUserId: actorId,
+      targetUserId: session.userId,
+      sessionId: id,
     });
     return { revoked: true };
   }
@@ -198,7 +237,11 @@ export class AuditService {
     }));
   }
 
-  private async recordView(actorId: string, resourceType: 'organization' | 'user', resourceId: string) {
+  private async recordView(
+    actorId: string,
+    resourceType: 'organization' | 'user',
+    resourceId: string,
+  ) {
     await this.prisma.platformDataAccess.create({
       data: { actorUserId: actorId, resourceType, resourceId },
     });
@@ -215,7 +258,9 @@ export class AuditService {
 
   private async requireUser(id: string) {
     const userId = parseResourceId(id);
-    const user = await this.prisma.userAccount.findUnique({ where: { id: userId } });
+    const user = await this.prisma.userAccount.findUnique({
+      where: { id: userId },
+    });
     if (!user) {
       throw new NotFoundException(USER_NOT_FOUND);
     }

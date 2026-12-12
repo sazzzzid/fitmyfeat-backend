@@ -9,6 +9,10 @@
       {
         "include": "identity/authentication/assets/**/*",
         "watchAssets": true
+      },
+      {
+        "include": "shared/http/validation/assets/**/*",
+        "watchAssets": true
       }
     ]
   }

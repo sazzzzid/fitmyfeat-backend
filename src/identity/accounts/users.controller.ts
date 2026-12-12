@@ -67,22 +67,26 @@ export class UsersController {
 
   @Get(':id/sessions')
   @RequirePermission('manage_users')
-  sessions(@Param('id') id: string) {
-    return this.usersService.sessions(id);
+  sessions(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.usersService.sessions(user.id, id);
   }
 
   @Post(':id/sessions/revoke-all')
   @HttpCode(200)
   @RequirePermission('manage_users')
-  revokeAll(@Param('id') id: string) {
-    return this.usersService.revokeAllSessions(id);
+  revokeAll(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.usersService.revokeAllSessions(user.id, id);
   }
 
   @Post(':id/sessions/:sessionId/revoke')
   @HttpCode(200)
   @RequirePermission('manage_users')
-  revoke(@Param('id') id: string, @Param('sessionId') sessionId: string) {
-    return this.usersService.revokeSession(id, sessionId);
+  revoke(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+  ) {
+    return this.usersService.revokeSession(user.id, id, sessionId);
   }
 
   @Get(':id')
@@ -98,7 +102,12 @@ export class UsersController {
     @Param('id') id: string,
     @Body() body: UpdateUserDto,
   ) {
-    return this.usersService.update(user.id, id, body.displayName, body.contact);
+    return this.usersService.update(
+      user.id,
+      id,
+      body.displayName,
+      body.contact,
+    );
   }
 
   @Post(':id/activate')

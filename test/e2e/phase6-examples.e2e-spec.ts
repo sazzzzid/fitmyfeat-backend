@@ -17,7 +17,11 @@ describe('phase 6 acceptance examples', () => {
 
   const server = () => platform.app.getHttpServer();
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const range = { from: '2026-11-01', to: '2026-11-30' };
+  // Rows are stored at the current time, so the range must include today.
+  // A fixed month only passed while the calendar was in that month.
+  const day = (offsetDays: number) =>
+    new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  const range = { from: day(-30), to: day(1) };
 
   beforeAll(async () => {
     await applyMigrations();
@@ -53,7 +57,10 @@ describe('phase 6 acceptance examples', () => {
       .set(as(admin))
       .send({ channel: 'sms', name: 'Remind', body: 'Hello {{unknown}}' })
       .expect(400)
-      .expect({ statusCode: 400, message: 'Message template values are not valid' });
+      .expect({
+        statusCode: 400,
+        message: 'Message template values are not valid',
+      });
     const template = await request(server())
       .post('/message-templates')
       .set(as(admin))
@@ -64,7 +71,10 @@ describe('phase 6 acceptance examples', () => {
       .set(as(admin))
       .send({ channel: 'sms', name: 'Remind', body: 'Again' })
       .expect(409)
-      .expect({ statusCode: 409, message: 'Message template name is already used' });
+      .expect({
+        statusCode: 409,
+        message: 'Message template name is already used',
+      });
     await request(server())
       .patch(`/message-templates/${template.body.id}`)
       .set(as(admin))
@@ -86,7 +96,10 @@ describe('phase 6 acceptance examples', () => {
       .set(as(owner.token))
       .send({ name: 'Week', price: 10, durationDays: 7 })
       .expect(201);
-    const member = await postMember(server(), owner.token, { fullName: 'Asha Rao', contact: '55555555' }).expect(201);
+    const member = await postMember(server(), owner.token, {
+      fullName: 'Asha Rao',
+      contact: '55555555',
+    }).expect(201);
     await request(server())
       .post(`/members/${member.body.id}/membership`)
       .set(as(owner.token))
@@ -103,7 +116,11 @@ describe('phase 6 acceptance examples', () => {
       .set(as(owner.token))
       .send({ memberId: member.body.id, templateId: template.body.id })
       .expect(201);
-    expect(sent.body).toMatchObject({ status: 'sent', body: 'Hi Asha Rao', trigger: 'manual' });
+    expect(sent.body).toMatchObject({
+      status: 'sent',
+      body: 'Hi Asha Rao',
+      trigger: 'manual',
+    });
 
     await request(server())
       .post(`/members/${member.body.id}/leave`)
@@ -161,12 +178,19 @@ describe('phase 6 acceptance examples', () => {
       })
       .expect(201);
     expect(staff.body.email).toBe('comms-staff@gym.test');
-    const staffToken = await signIn(platform.app, 'comms-staff@gym.test', 'staff-password');
+    const staffToken = await signIn(
+      platform.app,
+      'comms-staff@gym.test',
+      'staff-password',
+    );
     await request(server())
       .get('/gym-communications/messages')
       .query(range)
       .set(as(staffToken))
       .expect(403);
-    await request(server()).get('/message-templates').set(as(staffToken)).expect(403);
+    await request(server())
+      .get('/message-templates')
+      .set(as(staffToken))
+      .expect(403);
   });
 });

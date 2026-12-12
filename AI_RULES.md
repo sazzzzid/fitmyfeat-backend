@@ -2238,7 +2238,7 @@ The user confirmed this module on 2026-11-29. Its source of truth is `.kiro/spec
 
 ## 76.3 Access
 
-`GET /platform-settings` and `PATCH /platform-settings` require `manage_roles`. While maintenance is on, only `GET /health`, `POST /auth/sign-in`, and an authenticated `Super_Admin` proceed. Closed registration rejects `POST /auth/register`. A token with a session id expires when that session is older than `sessionMinutes`. If the settings table is missing, those checks stay open.
+`GET /platform-settings` and `PATCH /platform-settings` require `manage_roles`. While maintenance is on, only `GET /health/live`, `GET /health/ready`, the legacy `GET /` alias, `POST /auth/sign-in`, and an authenticated `Super_Admin` proceed (§108.2). Closed registration rejects `POST /auth/register`. A token with a session id expires when that session is older than `sessionMinutes`. If the settings table is missing, those checks stay open.
 
 ---
 
@@ -3136,3 +3136,58 @@ There is no member-facing marketplace API. Legal and compliance launch gates are
 
 
 
+
+---
+
+# 108. Production hardening
+
+The user supplied the production hardening requirements on 2026-12-12 (`BE-P0-01` to `BE-P2-09`). Sections 1 to 107 still apply. Each subsection below records one requirement after it is built.
+
+## 108.1 Role rank on account administration (BE-P0-01)
+
+```text
+canAdministerRole(actor, target) is true when
+  actor is Super_Admin
+  OR ( target is not Super_Admin
+       AND (target is not privileged OR actor is privileged)
+       AND actor.rank > target.rank )
+```
+
+- `PUT /users/role` requires the caller to administer both the target account's current role and the new role. A caller cannot change their own role (403 `You cannot change your own role`).
+- Every `manage_users` action on another account requires the caller to administer that account's current role: activate, deactivate, lock, unlock, reset access, verify, unverify, profile edit, session list and revoke, `POST /audit/sessions/:id/revoke`, and organization linking.
+- A refusal is 403 `Role is above your rank`. It writes a security log event and no audit row.
+- Demote, deactivate, and lock keep at least one `Super_Admin` that is neither disabled nor locked (409 `At least one active Super_Admin is required`). The check locks the `Super_Admin` role row, so concurrent changes cannot leave zero.
+- Rank decides, not the role name, so custom roles follow the same rule. Do not add name checks for platform roles.
+- The functions are `canAdministerRole` (`platform/access-control/role-access.ts`), `assertRoleAuthority` and `assertSuperAdminRemains` (`platform/access-control/role-authority.ts`). Other domains import them through `platform/access-control/public.ts`.
+
+## 108.2 Health and readiness (BE-P1-01)
+
+- `GET /health/live` returns 200 `{ "status": "ok" }` and never touches the database.
+- `GET /health/ready` returns 200 `{ "status": "ok" }` when the database answers `SELECT 1` within 2 seconds, else 503 `Database is not reachable`.
+- Both are `@Public()`. `PlatformPolicyGuard` skips them before reading settings, so maintenance mode and the rate limit never apply to them.
+- `GET /` stays as a legacy alias for one release and is then removed. Deploy checks and monitors use `/health/ready`.
+- Paths live in `infrastructure/health/health-paths.ts` (`isHealthPath`). Do not add other exemptions by path string.
+
+## 108.3 Deploy gate and expand-only migrations (BE-P0-03)
+
+- The `verify` job in `.github/workflows/deploy.yml` must pass before anything is bundled or deployed. It runs Prisma validate, `arch:check`, lint with no warnings, prettier on changed files, `tsc`, unit tests, a schema-versus-migrations diff, and e2e tests.
+- `schema.prisma` must match `prisma/migrations`. A schema change without a migration fails CI.
+- Deploys back up the database (main), migrate, then switch the release symlink. Rollback (`scripts/rollback.sh`) switches code only. It never reverses a migration.
+- Every migration is **expand-only** for one release, so the previous release keeps working on the new schema:
+
+```text
+Release N    (expand)    add the new column/table/index; new columns are nullable or have a default.
+                         Write both old and new shapes if the code needs both.
+Release N+1  (migrate)   backfill in a separate migration or script; read the new shape.
+Release N+2  (contract)  drop or rename the old column only after no deployed release reads it.
+```
+
+- Never rename or drop a column, change a column type, add `NOT NULL` without a default, or tighten a `CHECK` in the same release as the code that stops using the old shape.
+- Never edit an applied migration folder (§44). An empty migration folder (no `migration.sql`) breaks `prisma migrate deploy` (P3015). Do not leave one behind.
+
+## 108.4 Sign-out and session revocation (BE-P0-05, step A)
+
+- Every access token carries `sid`. A token without a UUID `sid`, or whose session is revoked, belongs to another account, or is older than `sessionMinutes`, is 401 `Authenticated_Session is required`.
+- `POST /auth/sign-out` stays `@Public()` so it always returns 204 and clears the cookie. It revokes the session of every validly signed token on the request (Bearer header and cookie), expired ones included. A missing or invalid token is ignored.
+- `POST /staff/:id/disable` revokes that staff account's open sessions in the same transaction.
+- `RETURN_ACCESS_TOKEN_IN_BODY` (`true` or `false`, default `true`) controls whether `POST /auth/sign-in` also returns `accessToken` in the body. The cookie is always set and Bearer stays supported. Step B sets the default to `false` after the frontend reads only the cookie (FE-P0-01). Until then, keep the default.

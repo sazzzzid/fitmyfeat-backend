@@ -5,6 +5,7 @@ import {
   HttpException,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { TooManyAttemptsException } from './too-many-attempts.exception.js';
 
 export const UNEXPECTED_ERROR_MESSAGE = 'Unexpected error';
 
@@ -12,6 +13,12 @@ export const UNEXPECTED_ERROR_MESSAGE = 'Unexpected error';
 export class PlatformExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
+    if (exception instanceof TooManyAttemptsException) {
+      response.setHeader(
+        'Retry-After',
+        String(Math.max(1, Math.ceil(exception.retryAfterSeconds))),
+      );
+    }
     if (exception instanceof HttpException) {
       const statusCode = exception.getStatus();
       response.status(statusCode).json({

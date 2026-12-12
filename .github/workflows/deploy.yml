@@ -2,12 +2,16 @@ name: Deploy
 
 on:
   workflow_dispatch:
+  # Every pull request runs `verify` (no paths filter, so a required check
+  # always reports). Branch protection on main requires it (README, CI).
+  pull_request:
   push:
     branches:
       - main
       - staging
     paths:
       - "src/**"
+      - "test/**"
       - "prisma/**"
       - "prisma.config.ts"
       - "package.json"
@@ -16,6 +20,8 @@ on:
       - "tsconfig.json"
       - "tsconfig.build.json"
       - ".swcrc"
+      - "vitest.config.ts"
+      - "vitest.config.e2e.ts"
       - ".github/workflows/deploy.yml"
       - "scripts/**"
 
@@ -24,7 +30,95 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # BE-P0-03: nothing is bundled or deployed unless this passes. It runs on a
+  # GitHub-hosted runner so pull requests never reach the self-hosted server.
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fitmyfeat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fitmyfeat_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Prisma generate and validate
+        run: |
+          set -euo pipefail
+          pnpm exec prisma generate
+          pnpm exec prisma validate
+      - name: Architecture boundaries
+        run: pnpm run arch:check
+      - name: Lint
+        run: pnpm exec oxlint --type-aware --deny-warnings src/ test/
+      - name: Format (changed files)
+        run: bash scripts/check-format.sh "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}"
+      - name: Type check (src and tests)
+        run: pnpm exec tsc --noEmit -p tsconfig.json
+      - name: Unit tests
+        run: pnpm exec vitest run
+      - name: Schema matches migrations
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          pnpm exec prisma migrate deploy
+          # Exit code 2 means schema.prisma has changes no migration creates.
+          if ! pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --script; then
+            echo "::error::prisma/schema.prisma differs from prisma/migrations. Add a migration (pnpm exec prisma migrate dev --create-only)."
+            exit 1
+          fi
+      - name: E2E tests
+        run: pnpm exec vitest run --config ./vitest.config.e2e.ts
+
+  # A push to main deploys only a commit that already deployed to staging.
+  # Set the repository variable MAIN_DEPLOY_GATE=approval to skip this check
+  # and rely on the production environment's required reviewers instead.
+  staging-gate:
+    if: github.event_name != 'pull_request' && github.ref_name == 'main' && vars.MAIN_DEPLOY_GATE != 'approval'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - name: Require the same commit to have deployed to staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=staging&status=success&head_sha=${GITHUB_SHA}" --jq '.total_count')
+          if [ "${count:-0}" -lt 1 ]; then
+            echo "::error::Commit ${GITHUB_SHA} has not deployed to staging. Push the same commit to staging first (fast-forward), or set MAIN_DEPLOY_GATE=approval."
+            exit 1
+          fi
+
   target:
+    needs: [verify, staging-gate]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.verify.result == 'success' &&
+      (needs.staging-gate.result == 'success' || needs.staging-gate.result == 'skipped')
     runs-on: self-hosted
     outputs:
       runner: ${{ steps.platform.outputs.runner }}
@@ -64,7 +158,6 @@ jobs:
         run: |
           set -euo pipefail
           pnpm exec prisma generate
-          pnpm run arch:check
           pnpm exec tsc --noEmit -p tsconfig.build.json
           pnpm run build
       - name: Restore production dependencies
@@ -79,7 +172,7 @@ jobs:
           cp package.json pnpm-lock.yaml prisma.config.ts out/
           rm -rf out/prisma out/dist
           cp -a prisma out/prisma
-          cp scripts/install-if-lockfile-changed.sh out/scripts/
+          cp scripts/install-if-lockfile-changed.sh scripts/release-lib.sh scripts/rollback.sh out/scripts/
           (
             cd out
             bash scripts/install-if-lockfile-changed.sh --prod
@@ -97,14 +190,19 @@ jobs:
           path: |
             bundle.tar.gz
             scripts/deploy-bundle.sh
+            scripts/release-lib.sh
+            scripts/rollback.sh
 
   deploy:
     needs: build
     runs-on: self-hosted
+    # Add required reviewers to the "production" environment in the repo
+    # settings to make main deploys wait for a manual approval.
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: api-bundle
           path: /tmp/fitmyfeat-api-bundle
-      - name: Migrate and restart
-        run: bash /tmp/fitmyfeat-api-bundle/scripts/deploy-bundle.sh "${GITHUB_REF_NAME}" /tmp/fitmyfeat-api-bundle/bundle.tar.gz
+      - name: Back up, migrate, switch, and health-check
+        run: bash /tmp/fitmyfeat-api-bundle/scripts/deploy-bundle.sh "${GITHUB_REF_NAME}" /tmp/fitmyfeat-api-bundle/bundle.tar.gz "${GITHUB_SHA::12}"

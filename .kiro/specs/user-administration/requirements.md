@@ -29,3 +29,12 @@ The user confirmed this phase on 2026-11-29.
 2. THE Gym_Platform SHALL record account changes without a password or password hash.
 3. Session list SHALL return open sessions for that user, with no token. Revoke SHALL make that session's token unusable.
 4. Linking an organization SHALL require a `Gym_Owner` who has no gym and an organization that is not archived. The owner then has that one gym.
+
+### Requirement 4: Role rank on account administration (BE-P0-01, added 2026-12-12)
+
+1. `PUT /users/role` SHALL require the caller to administer both the target account's current role and the new role. Otherwise it SHALL return 403 `Role is above your rank`.
+2. A caller SHALL NOT change their own role. The response SHALL be 403 `You cannot change your own role`.
+3. Activate, deactivate, lock, unlock, reset access, verify, unverify, profile edit, session list, session revoke, revoke all sessions, `POST /audit/sessions/:id/revoke`, and organization linking SHALL require the caller to administer the target account's current role when the target is another account. Otherwise they SHALL return 403 `Role is above your rank`, change nothing, and write no audit row.
+4. A caller administers a role when the caller is `Super_Admin`, or when all of these hold: the caller's rank is strictly greater, the role is not `Super_Admin`, and the role is not privileged unless the caller's role is privileged.
+5. Demote, deactivate, and lock SHALL return 409 `At least one active Super_Admin is required` when the target is the last `Super_Admin` that is neither disabled nor locked. Concurrent changes SHALL NOT leave zero.
+6. Every refusal in this requirement SHALL write a security log event and SHALL NOT write an audit row.

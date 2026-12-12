@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { accessCookieOptions } from './access-cookie.js';
+import { accessCookieOptions, readAccessTokens } from './access-cookie.js';
 
 describe('access cookie options', () => {
   const previous = process.env.COOKIE_DOMAIN;
@@ -39,5 +39,33 @@ describe('access cookie options', () => {
       domain: '.fitmyfeat.com',
       maxAge: 0,
     });
+  });
+});
+
+describe('readAccessTokens', () => {
+  it('reads the Bearer token first and then the cookie, without duplicates', () => {
+    expect(readAccessTokens({})).toEqual([]);
+    expect(readAccessTokens({ authorization: 'Bearer aaa' })).toEqual(['aaa']);
+    expect(readAccessTokens({ cookie: 'x=1; shark.access-token=bbb' })).toEqual(
+      ['bbb'],
+    );
+    expect(
+      readAccessTokens({
+        authorization: 'bearer aaa',
+        cookie: 'shark.access-token=bbb',
+      }),
+    ).toEqual(['aaa', 'bbb']);
+    expect(
+      readAccessTokens({
+        authorization: 'Bearer aaa',
+        cookie: 'shark.access-token=aaa',
+      }),
+    ).toEqual(['aaa']);
+  });
+
+  it('ignores a malformed Authorization header', () => {
+    expect(readAccessTokens({ authorization: 'Basic abc' })).toEqual([]);
+    expect(readAccessTokens({ authorization: 'Bearer' })).toEqual([]);
+    expect(readAccessTokens({ authorization: 'Bearer a b' })).toEqual([]);
   });
 });

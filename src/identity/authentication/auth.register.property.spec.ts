@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import { passwordPolicyError } from '../../shared/http/validation/password.js';
 import { AuthService } from './auth.service.js';
 
 const letters = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('');
@@ -22,7 +23,7 @@ const emailArbitrary = fc
   .map(([local, domain]) => `${local}@${domain}.test`);
 
 const passwordArbitrary = fc.string({
-  minLength: 1,
+  minLength: 10,
   maxLength: 24,
   unit: fc.constantFrom(...letters, ' '),
 });
@@ -34,6 +35,7 @@ describe('registration properties', () => {
         emailArbitrary,
         passwordArbitrary,
         async (email, password) => {
+          fc.pre(passwordPolicyError(password, email) === null);
           const created: Array<{ passwordHash: string }> = [];
           const prisma = {
             role: {
@@ -55,6 +57,7 @@ describe('registration properties', () => {
             jwt as never,
             { send: vi.fn() } as never,
             { get: () => 'http://localhost:3001' } as never,
+            { limits: () => ({}) } as never,
           );
           const body = await service.register(email, password);
           expect(created).toHaveLength(1);

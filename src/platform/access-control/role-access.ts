@@ -11,8 +11,13 @@ export const ROLE_RANK_INVALID = 'Role rank is not valid';
 export const PRIVILEGED_REQUIRED = 'Privileged access is required';
 export const GROUP_NOT_FOUND = 'Permission group was not found';
 export const GROUP_VALUES_INVALID = 'Permission group is not valid';
+export const ROLE_RANK_REQUIRED = 'Role is above your rank';
+export const LAST_SUPER_ADMIN = 'At least one active Super_Admin is required';
 
-export const PRIVILEGED_PERMISSIONS = ['manage_roles', 'manage_platform_finance'] as const;
+export const PRIVILEGED_PERMISSIONS = [
+  'manage_roles',
+  'manage_platform_finance',
+] as const;
 
 export const BUILT_IN_ROLES = [
   ROLE_NAMES.superAdmin,
@@ -190,7 +195,39 @@ export function isRoleName(name: unknown): name is string {
   );
 }
 
-export function hierarchyIsValid(rank: number, parentRank: number | null): boolean {
+export interface RoleFacts {
+  name: string;
+  rank: number;
+  privileged: boolean;
+}
+
+/**
+ * Whether an account holding `actor` may give, take away, or act on an
+ * account holding `target`. Rank decides, so custom roles work: the actor
+ * must strictly outrank the target. Super_Admin is the only exception, and
+ * only Super_Admin may act on Super_Admin or on a privileged role without
+ * being privileged itself.
+ */
+export function canAdministerRole(
+  actor: RoleFacts,
+  target: RoleFacts,
+): boolean {
+  if (actor.name === ROLE_NAMES.superAdmin) {
+    return true;
+  }
+  if (target.name === ROLE_NAMES.superAdmin) {
+    return false;
+  }
+  if (target.privileged && !actor.privileged) {
+    return false;
+  }
+  return actor.rank > target.rank;
+}
+
+export function hierarchyIsValid(
+  rank: number,
+  parentRank: number | null,
+): boolean {
   return (
     Number.isInteger(rank) &&
     rank >= 0 &&

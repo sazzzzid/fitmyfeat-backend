@@ -30,3 +30,30 @@ describe('commission percent', () => {
     );
   });
 });
+
+describe('RETURN_ACCESS_TOKEN_IN_BODY', () => {
+  const previous = process.env.RETURN_ACCESS_TOKEN_IN_BODY;
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.RETURN_ACCESS_TOKEN_IN_BODY;
+    } else {
+      process.env.RETURN_ACCESS_TOKEN_IN_BODY = previous;
+    }
+  });
+
+  it('defaults to true and accepts true or false in any case', () => {
+    delete process.env.RETURN_ACCESS_TOKEN_IN_BODY;
+    expect(configuration().returnAccessTokenInBody).toBe(true);
+    process.env.RETURN_ACCESS_TOKEN_IN_BODY = ' FALSE ';
+    expect(configuration().returnAccessTokenInBody).toBe(false);
+    process.env.RETURN_ACCESS_TOKEN_IN_BODY = 'true';
+    expect(configuration().returnAccessTokenInBody).toBe(true);
+  });
+
+  it('rejects any other value', () => {
+    process.env.RETURN_ACCESS_TOKEN_IN_BODY = '0';
+    expect(() => configuration()).toThrow(
+      'RETURN_ACCESS_TOKEN_IN_BODY must be true or false',
+    );
+  });
+});

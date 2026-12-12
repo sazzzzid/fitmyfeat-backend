@@ -57,18 +57,55 @@ $ pnpm run test:e2e
 $ pnpm run test:cov
 ```
 
-## Deployment
+## CI and deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+`.github/workflows/deploy.yml` has one gate, the `verify` job. It runs on every pull request and on every push to `main` and `staging`, on a GitHub-hosted runner with a Postgres 17 service:
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
+```text
+pnpm install --frozen-lockfile
+prisma generate, prisma validate
+pnpm run arch:check
+oxlint --type-aware --deny-warnings
+prettier --check            (files changed by the PR or push: scripts/check-format.sh)
+tsc --noEmit                (src and tests)
+vitest run                  (unit, including test/deploy for the deploy scripts)
+prisma migrate deploy + prisma migrate diff --exit-code   (schema.prisma must match the migrations)
+vitest run -c vitest.config.e2e.ts
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Nothing is bundled or deployed unless `verify` passes. Pull requests never reach the self-hosted runner.
+
+### Repository settings (do these once, by hand)
+
+- **Branch protection on `main`:** Settings → Branches → add a rule for `main` → *Require status checks to pass* → select **verify**. Also require a pull request before merging.
+- **Staging first:** a push to `main` deploys only if the same commit already deployed to `staging` (the `staging-gate` job). Merge `staging` into `main` with a fast-forward so the SHA matches. To use a manual approval instead, set the repository variable `MAIN_DEPLOY_GATE=approval` and add required reviewers to the `production` environment (Settings → Environments).
+
+### Server layout and rollback
+
+`scripts/deploy-bundle.sh <main|staging> <bundle.tar.gz> <release-id>` installs each bundle as a release:
+
+```text
+/home/ssm-user/fitmyfeat-backend            symlink to the live release (systemd WorkingDirectory)
+/home/ssm-user/fitmyfeat-backend-releases/
+  releases/<sha>/                           last 5 releases
+  shared/.env, shared/uploads/, shared/storage/   linked into every release
+  backups/*.dump                            pg_dump before each main migration, kept 7 days
+```
+
+Order: unpack → back up the database (main only) → `prisma migrate deploy` → switch the symlink → restart → poll `GET /health/ready` for 60 s. If the migration fails, nothing is switched or restarted. If the health check fails, the symlink goes back to the previous release and the job fails.
+
+The first run converts the old single-directory install: it moves `.env`, `uploads/`, and `storage/` into `shared/`, keeps the old code as `releases/legacy-<time>`, and replaces the directory with the symlink. The systemd unit's `WorkingDirectory` must be `/home/ssm-user/fitmyfeat-backend` (the symlink path), not a resolved path.
+
+Server prerequisites: `curl`, Node 20.6+ (for `--env-file`), and `pg_dump` from `postgresql-client` at the server's major version or newer. Without `pg_dump`, a `main` deploy stops before migrating. `ALLOW_DEPLOY_WITHOUT_BACKUP=1` skips the backup for one run.
+
+Manual rollback (code only, under a minute):
+
+```bash
+bash /home/ssm-user/fitmyfeat-backend/scripts/rollback.sh main            # previous release
+bash /home/ssm-user/fitmyfeat-backend/scripts/rollback.sh main <release>  # a named release
+```
+
+Rollback never touches the database. Migrations must be expand-only so the previous release runs on the new schema (AI_RULES §108.3). Restore a `backups/*.dump` with `pg_restore` only when a migration itself was wrong.
 
 ## Observability
 

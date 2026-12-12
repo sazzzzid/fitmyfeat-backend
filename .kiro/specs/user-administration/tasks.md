@@ -17,3 +17,5 @@
 - [x] 4. Test owner administration
   - Keep the existing user-list and role-assignment tests passing. E2E-test create, disable, lock, revoke, mapping, and a gym owner forbidden from the owner list.
   - _Requirements: 1, 2, 3_
+
+- [x] BE-P0-01: rank and privilege check on role assignment and on every manage_users action against another account (`canAdministerRole`, `assertRoleAuthority`, `assertSuperAdminRemains`), with `test/e2e/role-escalation.e2e-spec.ts`.

@@ -22,14 +22,20 @@ import { classifyEmail } from '../../shared/http/validation/email-address.js';
 import {
   isAcceptedRegistrationPassword,
   isSignInPassword,
+  passwordPolicyError,
 } from '../../shared/http/validation/password.js';
 import { isUniqueViolation } from '../../infrastructure/persistence/prisma/prisma-error.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { REGISTRATION_CLOSED } from '../../platform/settings/public.js';
+import { AuthThrottleService } from './auth-throttle.service.js';
 import { PasswordResetMailer } from './password-reset-mailer.js';
 
+const SIGN_IN_FAILED = 'Email_Address and password do not match a User_Account';
 const FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that Email_Address, a reset link was sent';
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 let dummyHash: string | undefined;
 
@@ -45,6 +51,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly mail: PasswordResetMailer,
     private readonly config: ConfigService,
+    private readonly throttle: AuthThrottleService,
   ) {}
 
   private async registrationOpen(): Promise<boolean> {
@@ -76,6 +83,10 @@ export class AuthService {
     }
     if (!isAcceptedRegistrationPassword(password)) {
       throw new BadRequestException('Password is not accepted');
+    }
+    const weak = passwordPolicyError(password, email.email);
+    if (weak) {
+      throw new BadRequestException(weak);
     }
     if (!(await this.registrationOpen())) {
       throw new ForbiddenException(REGISTRATION_CLOSED);
@@ -113,18 +124,33 @@ export class AuthService {
     if (email.status !== 'valid' || !isSignInPassword(password)) {
       throw new BadRequestException('Sign-in input is invalid');
     }
+    await this.throttle.assertSignInAllowed(email.emailKey);
     const user = await this.prisma.userAccount.findUnique({
       where: { emailKey: email.emailKey },
     });
-    const hash = user?.passwordHash ?? (await dummyPasswordHash());
-    const matches = await bcrypt.compare(password, hash);
+    // A temporary lock (BE-P0-02) answers exactly like a wrong password and
+    // compares against the dummy hash, so the lock is not visible to a caller
+    // who does not hold the password.
+    const temporarilyLocked =
+      user?.lockedUntil != null && user.lockedUntil.getTime() > Date.now();
+    const hash =
+      temporarilyLocked || !user
+        ? await dummyPasswordHash()
+        : user.passwordHash;
+    const matches =
+      (await bcrypt.compare(password, hash)) && !temporarilyLocked;
     if (!user || !matches) {
-      if (user) {
+      await this.throttle.recordSignInFailure(email.emailKey);
+      if (user && temporarilyLocked) {
+        await this.recordLogin(user.id, 'throttled');
+        logSecurityEvent('sign_in_throttled', { userId: user.id });
+      } else if (user) {
         await this.recordLogin(user.id, 'invalid_credentials');
+        await this.countFailedSignIn(user.id);
+      } else {
+        logSecurityEvent('sign_in_failed', { userId: null });
       }
-      throw new UnauthorizedException(
-        'Email_Address and password do not match a User_Account',
-      );
+      throw new UnauthorizedException(SIGN_IN_FAILED);
     }
     if (user.disabledAt) {
       await this.recordLogin(user.id, 'disabled');
@@ -140,6 +166,12 @@ export class AuthService {
     if (staff?.disabledAt) {
       throw new ForbiddenException('Staff account is disabled');
     }
+    if (user.failedSignInCount > 0 || user.lockedUntil !== null) {
+      await this.prisma.userAccount.update({
+        where: { id: user.id },
+        data: { failedSignInCount: 0, lockedUntil: null },
+      });
+    }
     const session = await this.prisma.userSession.create({
       data: { userId: user.id },
       select: { id: true },
@@ -150,6 +182,53 @@ export class AuthService {
       sid: session.id,
     });
     return { accessToken };
+  }
+
+  /**
+   * The sign-in response body. The token always goes in the cookie. It is
+   * also in the body until RETURN_ACCESS_TOKEN_IN_BODY=false (BE-P0-05).
+   */
+  signInBody(accessToken: string): { accessToken?: string } {
+    return this.config.get<boolean>('returnAccessTokenInBody') === false
+      ? {}
+      : { accessToken };
+  }
+
+  /**
+   * Revokes the session of every validly signed token the request carried.
+   * Expired tokens still count, so a copied token's session ends too. Never
+   * throws: sign-out is idempotent and always clears the cookie.
+   */
+  async signOut(tokens: readonly string[]): Promise<void> {
+    for (const token of tokens) {
+      let payload: { sub?: unknown; sid?: unknown };
+      try {
+        payload = await this.jwt.verifyAsync(token, {
+          algorithms: ['HS256'],
+          ignoreExpiration: true,
+        });
+      } catch {
+        continue;
+      }
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.sid !== 'string' ||
+        !UUID.test(payload.sub) ||
+        !UUID.test(payload.sid)
+      ) {
+        continue;
+      }
+      const revoked = await this.prisma.userSession.updateMany({
+        where: { id: payload.sid, userId: payload.sub, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (revoked.count > 0) {
+        logSecurityEvent('session_signed_out', {
+          actorUserId: payload.sub,
+          sessionId: payload.sid,
+        });
+      }
+    }
   }
 
   async forgotPassword(emailInput: unknown): Promise<{ message: string }> {
@@ -200,6 +279,23 @@ export class AuthService {
     if (typeof token !== 'string' || token.length === 0) {
       throw new BadRequestException('Password reset is not valid');
     }
+    const weak = passwordPolicyError(password);
+    if (weak) {
+      throw new BadRequestException(weak);
+    }
+    const tokenHash = this.hashResetToken(token);
+    const holders = await this.prisma.$queryRaw<Array<{ email: string }>>`
+      SELECT email FROM user_accounts
+      WHERE password_reset_token_hash = ${tokenHash}
+        AND password_reset_expires_at > now()
+    `;
+    if (holders.length !== 1) {
+      throw new BadRequestException('Password reset is not valid');
+    }
+    const weakForAccount = passwordPolicyError(password, holders[0]!.email);
+    if (weakForAccount) {
+      throw new BadRequestException(weakForAccount);
+    }
     const passwordHash = await bcrypt.hash(password, 12);
     const updated = await this.prisma.$executeRaw`
       UPDATE user_accounts
@@ -207,8 +303,10 @@ export class AuthService {
           password_reset_token_hash = NULL,
           password_reset_expires_at = NULL,
           password_changed_at = now(),
-          locked_at = NULL
-      WHERE password_reset_token_hash = ${this.hashResetToken(token)}
+          locked_at = NULL,
+          failed_sign_in_count = 0,
+          locked_until = NULL
+      WHERE password_reset_token_hash = ${tokenHash}
         AND password_reset_expires_at > now()
     `;
     if (updated !== 1) {
@@ -228,9 +326,39 @@ export class AuthService {
     return { message: 'Password was reset' };
   }
 
+  /**
+   * Adds one consecutive failure. At the threshold the account gets a
+   * temporary lock. The count keeps growing, so after the lock ends each
+   * further failure locks again until a sign-in or reset succeeds.
+   */
+  private async countFailedSignIn(userId: string): Promise<void> {
+    const { lockoutThreshold, lockoutMinutes } = this.throttle.limits();
+    const rows = await this.prisma.$queryRaw<
+      Array<{ count: number; locked: boolean }>
+    >`
+      UPDATE user_accounts
+      SET failed_sign_in_count = failed_sign_in_count + 1,
+          locked_until = CASE
+            WHEN failed_sign_in_count + 1 >= ${lockoutThreshold}
+              THEN now() + (${lockoutMinutes}::int * interval '1 minute')
+            ELSE locked_until
+          END
+      WHERE id = ${userId}::uuid
+      RETURNING failed_sign_in_count AS count,
+                COALESCE(locked_until > now(), false) AS locked
+    `;
+    const row = rows[0];
+    if (row?.locked && Number(row.count) === lockoutThreshold) {
+      logSecurityEvent('sign_in_lockout', { userId, minutes: lockoutMinutes });
+    } else {
+      logSecurityEvent('sign_in_failed', { userId });
+    }
+  }
+
   private async recordLogin(
     userId: string,
-    result: 'success' | 'invalid_credentials' | 'disabled' | 'locked',
+    result:
+      'success' | 'invalid_credentials' | 'disabled' | 'locked' | 'throttled',
   ): Promise<void> {
     await this.prisma.userLogin.create({ data: { userId, result } });
   }
@@ -353,10 +481,14 @@ function effectivePermissions(
 ): Array<Permission | (typeof GYM_FEATURE_PERMISSIONS)[number]> {
   if (roleName === ROLE_NAMES.gymOwner && hasGym) {
     const roleNames = PERMISSIONS.filter((name) =>
-      isGymFeaturePermission(name) ? gymEnabled.has(name) : roleEnabled.has(name),
+      isGymFeaturePermission(name)
+        ? gymEnabled.has(name)
+        : roleEnabled.has(name),
     );
     const gymOnly = GYM_FEATURE_PERMISSIONS.filter(
-      (name) => !(PERMISSIONS as readonly string[]).includes(name) && gymEnabled.has(name),
+      (name) =>
+        !(PERMISSIONS as readonly string[]).includes(name) &&
+        gymEnabled.has(name),
     );
     return [...roleNames, ...gymOnly];
   }

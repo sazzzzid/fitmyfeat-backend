@@ -30,6 +30,27 @@ function cookieDomain(): string | undefined {
   return domain === '' ? undefined : domain;
 }
 
+/**
+ * Every access token a request carries: the Bearer header and the cookie.
+ * Sign-out revokes the session of each one, since the cookie is cleared even
+ * when a Bearer token is the one that authenticates.
+ */
+export function readAccessTokens(headers: {
+  authorization?: string | undefined;
+  cookie?: string | undefined;
+}): string[] {
+  const tokens: string[] = [];
+  const bearer = /^Bearer\s+(\S+)$/i.exec(headers.authorization?.trim() ?? '');
+  if (bearer?.[1]) {
+    tokens.push(bearer[1]);
+  }
+  const cookie = readAccessCookie(headers.cookie);
+  if (cookie && !tokens.includes(cookie)) {
+    tokens.push(cookie);
+  }
+  return tokens;
+}
+
 export function readAccessCookie(header: string | undefined): string | null {
   if (!header) {
     return null;

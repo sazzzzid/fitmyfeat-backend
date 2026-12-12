@@ -1,15 +1,30 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ROLE_NAMES } from '../../platform/access-control/public.js';
+import type { Prisma } from '@prisma/client';
+import {
+  ROLE_FACTS_SELECT,
+  ROLE_NAMES,
+  assertRoleAuthority,
+  assertSuperAdminRemains,
+  type RoleFacts,
+} from '../../platform/access-control/public.js';
 import { classifyEmail } from '../../shared/http/validation/email-address.js';
-import { pageBody, searchNeedle } from '../../shared/http/pagination/list-query.js';
+import {
+  pageBody,
+  searchNeedle,
+} from '../../shared/http/pagination/list-query.js';
 import { isUniqueViolation } from '../../infrastructure/persistence/prisma/prisma-error.js';
 import { PrismaService } from '../../infrastructure/persistence/prisma/prisma.service.js';
+import { logSecurityEvent } from '../../infrastructure/telemetry/security-events.js';
 import { AuthService } from '../authentication/auth.service.js';
+import { ROLE_ASSIGNMENT_CONFLICT, SELF_ROLE_CHANGE } from './users-rules.js';
+
+type Db = Prisma.TransactionClient | PrismaService;
 
 const INVALID_ASSIGNMENT = 'Role assignment is not valid';
 const USER_NOT_FOUND = 'User was not found';
@@ -34,7 +49,9 @@ export class UsersService {
     private readonly auth: AuthService,
   ) {}
 
-  async list(query: { q?: string; limit?: number; cursor?: string } = {}): Promise<{
+  async list(
+    query: { q?: string; limit?: number; cursor?: string } = {},
+  ): Promise<{
     users: Array<{ email: string; role: string }>;
     nextCursor?: string | null;
   }> {
@@ -48,12 +65,21 @@ export class UsersService {
       .map((user) => ({ id: user.id, email: user.email, role: user.role.name }))
       .sort(
         (a, b) =>
-          a.email.localeCompare(b.email) || (a.id ?? '').localeCompare(b.id ?? ''),
+          a.email.localeCompare(b.email) ||
+          (a.id ?? '').localeCompare(b.id ?? ''),
       );
-    const page = pageBody('users', listed, query.limit, query.cursor, (row) => row.id);
+    const page = pageBody(
+      'users',
+      listed,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
     return {
       users: page.users.map(({ email, role }) => ({ email, role })),
-      ...(query.limit !== undefined ? { nextCursor: page.nextCursor ?? null } : {}),
+      ...(query.limit !== undefined
+        ? { nextCursor: page.nextCursor ?? null }
+        : {}),
     };
   }
 
@@ -71,9 +97,16 @@ export class UsersService {
     }
     const user = await this.prisma.userAccount.findUnique({
       where: { emailKey: email.emailKey },
+      select: {
+        id: true,
+        email: true,
+        roleId: true,
+        role: { select: ROLE_FACTS_SELECT },
+      },
     });
     const role = await this.prisma.role.findUnique({
       where: { name: roleName },
+      select: { id: true, ...ROLE_FACTS_SELECT },
     });
     if (!user || !role) {
       throw new BadRequestException(INVALID_ASSIGNMENT);
@@ -84,11 +117,47 @@ export class UsersService {
     if (staff) {
       throw new ConflictException('Staff role cannot be changed');
     }
-    await this.prisma.userAccount.update({
-      where: { id: user.id },
-      data: { roleId: role.id },
+    if (user.id === actorId) {
+      logSecurityEvent('role_self_change_refused', {
+        actorUserId: actorId,
+        requestedRole: role.name,
+      });
+      throw new ForbiddenException(SELF_ROLE_CHANGE);
+    }
+    // The actor must outrank both the role the user holds now and the new one.
+    await assertRoleAuthority(this.prisma, {
+      actorId,
+      targetUserId: user.id,
+      roles: [user.role, role],
+      action: 'assign_role',
     });
-    await this.audit(actorId, user.id, 'user_role_assigned', {
+    await this.prisma.$transaction(async (tx) => {
+      if (
+        user.role.name === ROLE_NAMES.superAdmin &&
+        role.name !== ROLE_NAMES.superAdmin
+      ) {
+        await assertSuperAdminRemains(tx, user.id);
+      }
+      // Compare-and-set: the authority check above was made against this roleId.
+      const updated = await tx.userAccount.updateMany({
+        where: { id: user.id, roleId: user.roleId },
+        data: { roleId: role.id },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException(ROLE_ASSIGNMENT_CONFLICT);
+      }
+      await this.audit(
+        actorId,
+        user.id,
+        'user_role_assigned',
+        { role: role.name },
+        tx,
+      );
+    });
+    logSecurityEvent('role_assigned', {
+      actorUserId: actorId,
+      targetUserId: user.id,
+      previousRole: user.role.name,
       role: role.name,
     });
     return { email: user.email, role: role.name };
@@ -140,8 +209,14 @@ export class UsersService {
     return toUser(await this.requireUser(id));
   }
 
-  async update(actorId: string, id: string, displayName: unknown, contact: unknown) {
+  async update(
+    actorId: string,
+    id: string,
+    displayName: unknown,
+    contact: unknown,
+  ) {
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'update_user');
     if (user.role.name !== ROLE_NAMES.gymOwner || user.staffMember) {
       throw new ConflictException(DETAILS_NOT_ALLOWED);
     }
@@ -153,7 +228,9 @@ export class UsersService {
       create: { userId: id, displayName, contact },
       update: { displayName, contact },
     });
-    await this.audit(actorId, id, 'user_updated', { fields: ['displayName', 'contact'] });
+    await this.audit(actorId, id, 'user_updated', {
+      fields: ['displayName', 'contact'],
+    });
     return toUser(await this.requireUser(id));
   }
 
@@ -175,6 +252,7 @@ export class UsersService {
 
   async resetAccess(actorId: string, id: string) {
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'reset_access');
     const result = await this.auth.forgotPassword(user.email);
     await this.audit(actorId, id, 'user_reset_requested', {});
     return result;
@@ -182,6 +260,7 @@ export class UsersService {
 
   async verify(actorId: string, id: string) {
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'verify_user');
     if (
       user.role.name !== ROLE_NAMES.gymOwner ||
       !user.ownerProfile ||
@@ -203,6 +282,7 @@ export class UsersService {
 
   async unverify(actorId: string, id: string) {
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'unverify_user');
     if (!user.verifiedAt) {
       throw new ConflictException(NOT_VERIFIED);
     }
@@ -225,7 +305,13 @@ export class UsersService {
       result: row.result,
       createdAt: row.createdAt.toISOString(),
     }));
-    return pageBody('logins', entries, query.limit, query.cursor, (row) => row.id);
+    return pageBody(
+      'logins',
+      entries,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
   }
 
   async history(id: string, query: { limit?: number; cursor?: string }) {
@@ -242,11 +328,18 @@ export class UsersService {
       detail: row.detail,
       createdAt: row.createdAt.toISOString(),
     }));
-    return pageBody('entries', entries, query.limit, query.cursor, (row) => row.id);
+    return pageBody(
+      'entries',
+      entries,
+      query.limit,
+      query.cursor,
+      (row) => row.id,
+    );
   }
 
-  async sessions(id: string) {
-    await this.requireUser(id);
+  async sessions(actorId: string, id: string) {
+    const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'list_sessions');
     const rows = await this.prisma.userSession.findMany({
       where: { userId: id, revokedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -259,8 +352,9 @@ export class UsersService {
     };
   }
 
-  async revokeSession(id: string, sessionId: string) {
-    await this.requireUser(id);
+  async revokeSession(actorId: string, id: string, sessionId: string) {
+    const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'revoke_session');
     if (!UUID.test(sessionId)) {
       throw new NotFoundException(SESSION_NOT_FOUND);
     }
@@ -271,27 +365,45 @@ export class UsersService {
     if (updated.count !== 1) {
       throw new NotFoundException(SESSION_NOT_FOUND);
     }
+    logSecurityEvent('session_revoked', {
+      actorUserId: actorId,
+      targetUserId: id,
+      sessionId,
+    });
     return { revoked: true };
   }
 
-  async revokeAllSessions(id: string) {
-    await this.requireUser(id);
+  async revokeAllSessions(actorId: string, id: string) {
+    const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'revoke_all_sessions');
     const updated = await this.prisma.userSession.updateMany({
       where: { userId: id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    logSecurityEvent('sessions_revoked', {
+      actorUserId: actorId,
+      targetUserId: id,
+      count: updated.count,
+    });
     return { revoked: updated.count };
   }
 
-  async assignOrganization(actorId: string, id: string, organizationId: unknown) {
+  async assignOrganization(
+    actorId: string,
+    id: string,
+    organizationId: unknown,
+  ) {
     if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
       throw new NotFoundException('Organization was not found');
     }
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, 'assign_organization');
     if (user.role.name !== ROLE_NAMES.gymOwner || user.staffMember) {
       throw new ConflictException('Owner account is required');
     }
-    const gym = await this.prisma.gym.findUnique({ where: { id: organizationId } });
+    const gym = await this.prisma.gym.findUnique({
+      where: { id: organizationId },
+    });
     if (!gym) {
       throw new NotFoundException('Organization was not found');
     }
@@ -348,44 +460,89 @@ export class UsersService {
       throw new ConflictException(SELF_ACCESS);
     }
     const user = await this.requireUser(id);
+    await this.assertCanManage(actorId, user, change);
+    const conflict = {
+      activate: ALREADY_ACTIVE,
+      deactivate: ALREADY_DISABLED,
+      lock: ALREADY_LOCKED,
+      unlock: NOT_LOCKED,
+    }[change];
     if (change === 'activate' && !user.disabledAt) {
-      throw new ConflictException(ALREADY_ACTIVE);
+      throw new ConflictException(conflict);
     }
     if (change === 'deactivate' && user.disabledAt) {
-      throw new ConflictException(ALREADY_DISABLED);
+      throw new ConflictException(conflict);
     }
     if (change === 'lock' && user.lockedAt) {
-      throw new ConflictException(ALREADY_LOCKED);
+      throw new ConflictException(conflict);
     }
     if (change === 'unlock' && !user.lockedAt) {
-      throw new ConflictException(NOT_LOCKED);
+      throw new ConflictException(conflict);
     }
     const now = new Date();
-    await this.prisma.userAccount.update({
-      where: { id },
-      data:
-        change === 'activate'
-          ? { disabledAt: null }
-          : change === 'deactivate'
-            ? { disabledAt: now }
-            : change === 'lock'
-              ? { lockedAt: now }
-              : { lockedAt: null },
-    });
-    if (change === 'deactivate' || change === 'lock') {
-      await this.prisma.userSession.updateMany({
-        where: { userId: id, revokedAt: null },
-        data: { revokedAt: now },
-      });
-    }
+    const removesAccess = change === 'deactivate' || change === 'lock';
     const action = {
       activate: 'user_activated',
       deactivate: 'user_deactivated',
       lock: 'user_locked',
       unlock: 'user_unlocked',
     }[change];
-    await this.audit(actorId, id, action, {});
+    await this.prisma.$transaction(async (tx) => {
+      if (removesAccess) {
+        await assertSuperAdminRemains(tx, id);
+      }
+      // Compare-and-set on the field this change flips.
+      const updated = await tx.userAccount.updateMany({
+        where:
+          change === 'activate'
+            ? { id, disabledAt: { not: null } }
+            : change === 'deactivate'
+              ? { id, disabledAt: null }
+              : change === 'lock'
+                ? { id, lockedAt: null }
+                : { id, lockedAt: { not: null } },
+        data:
+          change === 'activate'
+            ? { disabledAt: null }
+            : change === 'deactivate'
+              ? { disabledAt: now }
+              : change === 'lock'
+                ? { lockedAt: now }
+                : { lockedAt: null },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException(conflict);
+      }
+      if (removesAccess) {
+        await tx.userSession.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+      await this.audit(actorId, id, action, {}, tx);
+    });
+    logSecurityEvent(action, { actorUserId: actorId, targetUserId: id });
     return toUser(await this.requireUser(id));
+  }
+
+  /**
+   * Every manage_users action on another account requires the actor to
+   * outrank that account's current role (AI_RULES §108).
+   */
+  private async assertCanManage(
+    actorId: string,
+    user: { id: string; role: RoleFacts },
+    action: string,
+  ): Promise<void> {
+    if (actorId === user.id) {
+      return;
+    }
+    await assertRoleAuthority(this.prisma, {
+      actorId,
+      targetUserId: user.id,
+      roles: [user.role],
+      action,
+    });
   }
 
   private async requireUser(id: string) {
@@ -398,7 +555,12 @@ export class UsersService {
         role: true,
         ownerProfile: true,
         gym: { select: { id: true, gymName: true, status: true } },
-        staffMember: { select: { gymId: true, gym: { select: { id: true, gymName: true, status: true } } } },
+        staffMember: {
+          select: {
+            gymId: true,
+            gym: { select: { id: true, gymName: true, status: true } },
+          },
+        },
       },
     });
     if (!user) {
@@ -412,8 +574,9 @@ export class UsersService {
     userId: string,
     action: string,
     detail: Record<string, string | string[]>,
+    db: Db = this.prisma,
   ) {
-    await this.prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         actorUserId: actorId,
         action,
