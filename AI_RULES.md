@@ -3168,11 +3168,9 @@ canAdministerRole(actor, target) is true when
 - `GET /` stays as a legacy alias for one release and is then removed. Deploy checks and monitors use `/health/ready`.
 - Paths live in `infrastructure/health/health-paths.ts` (`isHealthPath`). Do not add other exemptions by path string.
 
-## 108.3 Deploy gate and expand-only migrations (BE-P0-03)
+## 108.3 Expand-only migrations (BE-P0-03)
 
-- The `verify` job in `.github/workflows/deploy.yml` must pass before anything is bundled or deployed. It runs Prisma validate, `arch:check`, lint with no warnings, prettier on changed files, `tsc`, unit tests, a schema-versus-migrations diff, and e2e tests.
-- `schema.prisma` must match `prisma/migrations`. A schema change without a migration fails CI.
-- Deploys back up the database (main), migrate, then switch the release symlink. Rollback (`scripts/rollback.sh`) switches code only. It never reverses a migration.
+- `schema.prisma` must match `prisma/migrations`. A schema change needs a migration.
 - Every migration is **expand-only** for one release, so the previous release keeps working on the new schema:
 
 ```text

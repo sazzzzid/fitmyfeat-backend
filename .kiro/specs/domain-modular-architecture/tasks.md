@@ -34,8 +34,7 @@ Run `pnpm exec tsc --noEmit -p tsconfig.build.json`, `pnpm run arch:check` once 
 
 - [x] 5. Add the architecture check
   - Add `scripts/check-architecture.mjs` and `pnpm arch:check` with the rules in the design, including `scripts/architecture-allowlist.txt` for the gym and platform subscription pair.
-  - Add `pnpm arch:check` to the build job in `.github/workflows/deploy.yml` before `pnpm run build`.
-  - Do not add e2e tests to that workflow.
+  - `pnpm arch:check` is the architecture gate. Run it locally with the other checks.
   - _Requirements: ARCH-004, ARCH-005, ARCH-062_
 
 ## Phase 2 — Identity and authorization

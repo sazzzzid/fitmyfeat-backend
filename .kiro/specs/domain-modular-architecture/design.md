@@ -234,7 +234,7 @@ The script fails when:
 
 `src/modules/` may still import anything while it exists. The phase 6 task deletes `src/modules/` and then any import of that path fails.
 
-Add `pnpm arch:check` to the build job in `.github/workflows/deploy.yml` before `pnpm run build`. Do not add `pnpm test:e2e` to that workflow. It needs a database this deploy job does not provide. `pnpm test` stays the local gate for each task.
+Run `pnpm arch:check` locally with the other checks. `pnpm test` stays the local gate for each task. `pnpm test:e2e` needs a database.
 
 ## Tests and docs
 
