@@ -1,0 +1,214 @@
+# fitmyfeat-api: NestJS at the repo root, pnpm 10, Node 24.
+# On every push to main: check and build on GitHub's runner, upload over SSH to the
+# t3.small, apply Prisma migrations, switch /opt/fitmyfeat-api/current to the new
+# release, restart systemd unit fitmyfeat-api (`node dist/main` on port 3000),
+# check GET /health/ready, and roll the code back if it fails.
+#
+# A rolled-back release does not undo a migration that already applied.
+# setup-server.sh installs PostgreSQL on this host and writes DATABASE_URL.
+# Each deploy dumps that database before migrate.
+#
+# Transport: public-subnet SSH (not Session Manager). Run scripts/setup-server.sh
+# on the instance once first.
+#
+# Secrets (Settings -> Secrets and variables -> Actions -> Secrets):
+#   SERVER_HOST       public IP / DNS of the instance
+#   SERVER_USER       SSH + service user (e.g. ubuntu)
+#   SSH_PRIVATE_KEY   private key; its public half is in SERVER_USER's ~/.ssh/authorized_keys
+#
+# Runtime values live only in /opt/fitmyfeat-api/shared/.env on the server.
+# Nest reads them when the process starts. Nothing from that file is baked into dist/.
+#   DATABASE_URL
+#   JWT_SECRET
+#   SUPER_ADMIN_EMAIL
+#   SUPER_ADMIN_PASSWORD
+#   FRONTEND_ORIGIN          written by setup-server.sh (https://fitmyfeat.com)
+#   TRUST_PROXY              set only when a reverse proxy is in front of this process
+#   COOKIE_DOMAIN            optional
+
+name: Deploy fitmyfeat-api
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /opt/fitmyfeat-api
+  SERVICE: fitmyfeat-api
+  PORT: 3000
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm 10
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit -p tsconfig.json
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # Ship the source tree plus dist/. `node dist/main` needs the build.
+      # prisma.config.ts and prisma/migrations are needed on the server.
+      # node_modules is installed there so the Prisma client is generated for that machine.
+      - name: Package release
+        run: |
+          tar -czf "$RUNNER_TEMP/release.tgz" \
+            --exclude=./.git \
+            --exclude=./.github \
+            --exclude=./node_modules \
+            --exclude=./.env \
+            --exclude=./.env.* \
+            --exclude=./uploads \
+            --exclude=./storage \
+            --exclude=./coverage \
+            .
+          ls -lh "$RUNNER_TEMP/release.tgz"
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Check server prerequisites
+        run: |
+          ssh -i ~/.ssh/deploy_key "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
+            "APP_DIR=$APP_DIR SERVICE=$SERVICE bash -s" << 'EOF'
+          set -u
+          ok=1
+          node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo none)"
+          [ "$node_major" = "24" ] || { echo "Node 24 not on PATH for non-login shell (found: $node_major)"; ok=0; }
+          pnpm_major="$(pnpm --version 2>/dev/null | cut -d. -f1 || true)"
+          [ "$pnpm_major" = "10" ] || { echo "pnpm 10 not on PATH for non-login shell (found: ${pnpm_major:-none})"; ok=0; }
+          command -v curl >/dev/null 2>&1 || { echo "curl is not installed"; ok=0; }
+          command -v pg_dump >/dev/null 2>&1 || { echo "pg_dump is not installed"; ok=0; }
+          systemctl is-active --quiet postgresql || { echo "postgresql is not running"; ok=0; }
+          [ -d "$APP_DIR/releases" ] && [ -w "$APP_DIR/releases" ] || { echo "$APP_DIR/releases missing or not writable"; ok=0; }
+          [ -d "$APP_DIR/shared/uploads" ] && [ -d "$APP_DIR/shared/storage" ] || { echo "$APP_DIR/shared uploads or storage is missing"; ok=0; }
+          systemctl cat "$SERVICE" >/dev/null 2>&1 || { echo "systemd unit $SERVICE not installed"; ok=0; }
+          sudo -n -l /usr/bin/systemctl restart "$SERVICE" >/dev/null 2>&1 || { echo "no passwordless sudo for: systemctl restart $SERVICE"; ok=0; }
+          if [ ! -f "$APP_DIR/shared/.env" ]; then
+            echo "$APP_DIR/shared/.env not found"
+            ok=0
+          else
+            for v in DATABASE_URL JWT_SECRET SUPER_ADMIN_EMAIL SUPER_ADMIN_PASSWORD; do
+              value="$(grep -E "^${v}=" "$APP_DIR/shared/.env" | head -1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+              if [ -z "$value" ]; then echo "$APP_DIR/shared/.env is missing $v"; ok=0; fi
+            done
+          fi
+          [ "$ok" = 1 ] || { echo "Run scripts/setup-server.sh on the instance, then fill in $APP_DIR/shared/.env."; exit 1; }
+          echo "Server prerequisites OK"
+          EOF
+
+      - name: Upload release
+        run: |
+          scp -i ~/.ssh/deploy_key "$RUNNER_TEMP/release.tgz" \
+            "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:/tmp/fitmyfeat-api-${{ github.sha }}.tgz"
+
+      - name: Activate release and restart service
+        run: |
+          ssh -i ~/.ssh/deploy_key "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
+            "APP_DIR=$APP_DIR SERVICE=$SERVICE PORT=$PORT SHA=${{ github.sha }} bash -s" << 'EOF'
+          set -euo pipefail
+
+          REL="$APP_DIR/releases/$SHA"
+          TARBALL="/tmp/fitmyfeat-api-$SHA.tgz"
+          PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+
+          rm -rf "$REL"
+          mkdir -p "$REL"
+          tar -xzf "$TARBALL" -C "$REL"
+          rm -f "$TARBALL"
+
+          ln -sfn "$APP_DIR/shared/.env" "$REL/.env"
+
+          cd "$REL"
+          # Production dependencies only. The Nest CLI stays on the runner.
+          pnpm install --frozen-lockfile --prod
+          pnpm exec prisma generate
+          # Apply migrations before current flips. A later health-check rollback
+          # restores the previous code and leaves the database at this schema.
+          mkdir -p "$APP_DIR/backups"
+          chmod 700 "$APP_DIR/backups"
+          DB_URL="$(grep -E '^DATABASE_URL=' .env | head -1 | cut -d= -f2- | tr -d "\"'")"
+          pg_dump --format=custom --no-owner \
+            --file "$APP_DIR/backups/$(date -u +%Y%m%d%H%M%S)-$SHA.dump" "${DB_URL%%\?*}"
+          find "$APP_DIR/backups" -name '*.dump' -mtime +7 -delete
+          if ! pnpm exec prisma migrate deploy; then
+            echo "prisma migrate deploy failed. $SERVICE was not restarted." >&2
+            exit 1
+          fi
+
+          ln -sfn "$REL" "$APP_DIR/current"
+          sudo -n /usr/bin/systemctl restart "$SERVICE"
+
+          for i in $(seq 1 45); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/health/ready"; then
+              echo "Healthy: $SHA"
+              break
+            fi
+            if [ "$i" -eq 45 ]; then
+              echo "GET /health/ready did not return 200, rolling back" >&2
+              journalctl -u "$SERVICE" -n 50 --no-pager || true
+              if [ -n "$PREV" ] && [ -d "$PREV" ] && [ "$PREV" != "$REL" ]; then
+                ln -sfn "$PREV" "$APP_DIR/current"
+                sudo -n /usr/bin/systemctl restart "$SERVICE"
+                echo "Rolled back to $PREV" >&2
+              else
+                # No previous release. Drop current so ConditionPathExists keeps the unit stopped.
+                rm -f "$APP_DIR/current"
+                sudo -n /usr/bin/systemctl restart "$SERVICE" || true
+                echo "No previous release. Stopped $SERVICE." >&2
+              fi
+              exit 1
+            fi
+            sleep 1
+          done
+
+          # keep the 5 newest releases, never the live one
+          LIVE="$(readlink -f "$APP_DIR/current")"
+          cd "$APP_DIR/releases"
+          ls -1t | tail -n +6 | while read -r old; do
+            if [ "$APP_DIR/releases/$old" != "$LIVE" ]; then
+              rm -rf -- "$APP_DIR/releases/$old"
+            fi
+          done
+          EOF
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
